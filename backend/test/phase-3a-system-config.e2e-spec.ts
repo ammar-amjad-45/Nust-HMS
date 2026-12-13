@@ -22,6 +22,7 @@ import { InitAuthAndStudents1765584000000 } from '../src/database/migrations/176
 import { AddHostelStructureAllocationsAndAudit1765670400000 } from '../src/database/migrations/1765670400000-AddHostelStructureAllocationsAndAudit';
 import { AddSystemConfigGeofencesAndAttendance1765756800000 } from '../src/database/migrations/1765756800000-AddSystemConfigGeofencesAndAttendance';
 import { AddLeaveRequestsAndExtensions1765843200000 } from '../src/database/migrations/1765843200000-AddLeaveRequestsAndExtensions';
+import { AddMessBillingMenuAndFeedback1765929600000 } from '../src/database/migrations/1765929600000-AddMessBillingMenuAndFeedback';
 import { Hostel } from '../src/hostels/entities/hostel.entity';
 import { Student } from '../src/students/entities/student.entity';
 import { User } from '../src/users/entities/user.entity';
@@ -83,6 +84,7 @@ describe('Phase 3A-1 — System Config & PostGIS Geofences (e2e)', () => {
         AddHostelStructureAllocationsAndAudit1765670400000,
         AddSystemConfigGeofencesAndAttendance1765756800000,
         AddLeaveRequestsAndExtensions1765843200000,
+        AddMessBillingMenuAndFeedback1765929600000,
       ],
       synchronize: false,
     });
@@ -113,7 +115,7 @@ describe('Phase 3A-1 — System Config & PostGIS Geofences (e2e)', () => {
     }
 
     await dataSource.query(
-      'TRUNCATE TABLE "leave_extensions", "leave_requests", "attendance_corrections", "attendance_attempts", "attendance_records", "hostel_geofences", "audit_logs", "room_allocations", "beds", "rooms", "floors", "refresh_tokens", "students", "users", "hostels" RESTART IDENTITY CASCADE;',
+      'TRUNCATE TABLE "mess_feedback", "mess_menus", "mess_payment_verifications", "mess_invoice_adjustments", "mess_invoices", "leave_extensions", "leave_requests", "attendance_corrections", "attendance_attempts", "attendance_records", "hostel_geofences", "audit_logs", "room_allocations", "beds", "rooms", "floors", "refresh_tokens", "students", "users", "hostels" RESTART IDENTITY CASCADE;',
     );
 
     await dataSource.query(`

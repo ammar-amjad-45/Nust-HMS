@@ -8,6 +8,7 @@ import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { HostelsModule } from './hostels/hostels.module';
 import { LeavesModule } from './leaves/leaves.module';
+import { MessModule } from './mess/mess.module';
 import { RoomsModule } from './rooms/rooms.module';
 import { StudentsModule } from './students/students.module';
 import { SystemConfigModule } from './system-config/system-config.module';
@@ -36,6 +37,7 @@ import { SystemConfigModule } from './system-config/system-config.module';
     AttendanceModule,
     HostelsModule,
     LeavesModule,
+    MessModule,
     RoomsModule,
     StudentsModule,
     SystemConfigModule,

@@ -6,10 +6,16 @@ import {
   AuditAction,
   AuditResult,
   BedStatus,
+  DayOfWeek,
   Gender,
+  InvoiceStatus,
+  LateFineMode,
   LeaveCancellationStatus,
   LeaveReturnStatus,
   LeaveStatus,
+  MealType,
+  MessFeedbackCategory,
+  MessFeedbackStatus,
   ResidencyStatus,
   RoomStatus,
   RoomType,
@@ -18,6 +24,11 @@ import {
 } from '../../common/constants/enums';
 import { Hostel } from '../../hostels/entities/hostel.entity';
 import { LeaveRequest } from '../../leaves/entities/leave-request.entity';
+import { getEligibleMessOffDates } from '../../leaves/utils/mess-off-calculator.util';
+import { MessFeedback } from '../../mess/entities/mess-feedback.entity';
+import { MessInvoice } from '../../mess/entities/mess-invoice.entity';
+import { MessMenu } from '../../mess/entities/mess-menu.entity';
+import { calculateInvoiceAmounts } from '../../mess/utils/money-billing.util';
 import { Bed } from '../../rooms/entities/bed.entity';
 import { Floor } from '../../rooms/entities/floor.entity';
 import { RoomAllocation } from '../../rooms/entities/room-allocation.entity';
@@ -39,6 +50,9 @@ async function seed() {
   const allocationRepo = AppDataSource.getRepository(RoomAllocation);
   const auditRepo = AppDataSource.getRepository(AuditLog);
   const leaveRepo = AppDataSource.getRepository(LeaveRequest);
+  const menuRepo = AppDataSource.getRepository(MessMenu);
+  const feedbackRepo = AppDataSource.getRepository(MessFeedback);
+  const invoiceRepo = AppDataSource.getRepository(MessInvoice);
 
   // 1. Seed Hostels (idempotent)
   const ensureHostel = async (name: string, code: string, genderType: Gender) => {
@@ -409,6 +423,157 @@ async function seed() {
         status: LeaveStatus.PENDING,
         returnStatus: LeaveReturnStatus.NOT_APPLICABLE,
         cancellationStatus: LeaveCancellationStatus.NONE,
+      }),
+    );
+  }
+
+  // 9. Seed 7-Day Weekly Mess Menu for Zakariya & Hajveri (idempotent)
+  const weeklyTemplate: Record<
+    DayOfWeek,
+    Record<MealType, { startTime: string; endTime: string; items: string[] }>
+  > = {
+    [DayOfWeek.MONDAY]: {
+      [MealType.BREAKFAST]: { startTime: '07:30', endTime: '09:30', items: ['Paratha', 'Fried Egg', 'Tea'] },
+      [MealType.LUNCH]: { startTime: '13:00', endTime: '14:30', items: ['Daal Chawal', 'Kachumber Salad'] },
+      [MealType.DINNER]: { startTime: '19:30', endTime: '21:30', items: ['Chicken Karahi', 'Roti', 'Raita'] },
+    },
+    [DayOfWeek.TUESDAY]: {
+      [MealType.BREAKFAST]: { startTime: '07:30', endTime: '09:30', items: ['Aloo Paratha', 'Yogurt', 'Tea'] },
+      [MealType.LUNCH]: { startTime: '13:00', endTime: '14:30', items: ['Chana Pulao', 'Mint Raita'] },
+      [MealType.DINNER]: { startTime: '19:30', endTime: '21:30', items: ['Aloo Gosht', 'Tandoori Roti'] },
+    },
+    [DayOfWeek.WEDNESDAY]: {
+      [MealType.BREAKFAST]: { startTime: '07:30', endTime: '09:30', items: ['Bread', 'Jam', 'Boiled Egg', 'Tea'] },
+      [MealType.LUNCH]: { startTime: '13:00', endTime: '14:30', items: ['Rajma Masala', 'Steamed Rice'] },
+      [MealType.DINNER]: { startTime: '19:30', endTime: '21:30', items: ['Chicken Biryani', 'Raita', 'Kheer'] },
+    },
+    [DayOfWeek.THURSDAY]: {
+      [MealType.BREAKFAST]: { startTime: '07:30', endTime: '09:30', items: ['Paratha', 'Omelette', 'Tea'] },
+      [MealType.LUNCH]: { startTime: '13:00', endTime: '14:30', items: ['Mix Vegetable', 'Roti'] },
+      [MealType.DINNER]: { startTime: '19:30', endTime: '21:30', items: ['Daal Makhani', 'Chapati', 'Salad'] },
+    },
+    [DayOfWeek.FRIDAY]: {
+      [MealType.BREAKFAST]: { startTime: '07:30', endTime: '09:30', items: ['Naan', 'Chana', 'Tea'] },
+      [MealType.LUNCH]: { startTime: '13:30', endTime: '15:00', items: ['Mutton Pulao', 'Shami Kabab', 'Raita'] },
+      [MealType.DINNER]: { startTime: '19:30', endTime: '21:30', items: ['Chicken Qorma', 'Naan'] },
+    },
+    [DayOfWeek.SATURDAY]: {
+      [MealType.BREAKFAST]: { startTime: '08:00', endTime: '10:00', items: ['Paratha', 'Scrambled Egg', 'Tea'] },
+      [MealType.LUNCH]: { startTime: '13:00', endTime: '14:30', items: ['Kari Pakora', 'Boiled Rice'] },
+      [MealType.DINNER]: { startTime: '19:30', endTime: '21:30', items: ['Chicken Tikka', 'Paratha', 'Chutney'] },
+    },
+    [DayOfWeek.SUNDAY]: {
+      [MealType.BREAKFAST]: { startTime: '08:30', endTime: '10:30', items: ['Halwa Puri', 'Chana Masala', 'Tea'] },
+      [MealType.LUNCH]: { startTime: '13:00', endTime: '14:30', items: ['Aloo Matar', 'Roti'] },
+      [MealType.DINNER]: { startTime: '19:30', endTime: '21:30', items: ['Chicken Haleem', 'Naan', 'Lemon & Ginger'] },
+    },
+  };
+
+  for (const hostel of [zakariya, hajveri]) {
+    for (const dayOfWeek of Object.values(DayOfWeek)) {
+      for (const mealType of Object.values(MealType)) {
+        const existingSlot = await menuRepo.findOne({
+          where: { hostelId: hostel.id, dayOfWeek, mealType },
+        });
+        if (!existingSlot) {
+          const tpl = weeklyTemplate[dayOfWeek][mealType];
+          await menuRepo.save(
+            menuRepo.create({
+              hostelId: hostel.id,
+              dayOfWeek,
+              mealType,
+              startTime: tpl.startTime,
+              endTime: tpl.endTime,
+              items: tpl.items,
+              notes: `${hostel.code} standard synthetic menu`,
+              updatedByUserId: adminUser.id,
+            }),
+          );
+        }
+      }
+    }
+  }
+
+  // 10. Seed 1 Sample Mess Feedback for Student A (idempotent)
+  const existingFeedback = await feedbackRepo.findOne({
+    where: { studentId: studentA.id },
+  });
+  if (!existingFeedback) {
+    const todayPktStr = `${pktY}-${String(pktM).padStart(2, '0')}-${String(pktD).padStart(2, '0')}`;
+    await feedbackRepo.save(
+      feedbackRepo.create({
+        studentId: studentA.id,
+        hostelId: zakariya.id,
+        mealDate: todayPktStr,
+        mealType: MealType.DINNER,
+        category: MessFeedbackCategory.FOOD_QUALITY,
+        rating: 4,
+        comment: 'Synthetic sample feedback: good food quality and hygiene.',
+        status: MessFeedbackStatus.SUBMITTED,
+      }),
+    );
+  }
+
+  // 11. Seed 1 UNPAID sample MessInvoice for Student A (401001) for 2026-12 (idempotent)
+  const existingInvoice = await invoiceRepo.findOne({
+    where: { studentId: studentA.id, billingMonth: '2026-12' },
+  });
+  if (!existingInvoice) {
+    const approvedLeaves = await leaveRepo.find({
+      where: { studentId: studentA.id, status: LeaveStatus.APPROVED },
+    });
+    const datesSet = new Set<string>();
+    for (const leave of approvedLeaves) {
+      for (const d of getEligibleMessOffDates(
+        leave.departureAt,
+        leave.actualReturnAt ?? leave.expectedReturnAt,
+        'Asia/Karachi',
+      )) {
+        if (d.startsWith('2026-12-')) {
+          datesSet.add(d);
+        }
+      }
+    }
+    const eligibleMessOffDays = Math.min(12, datesSet.size);
+    const amounts = calculateInvoiceAmounts({
+      monthlyRatePkr: '20700.00',
+      referenceDaysPerMonth: 31,
+      eligibleMessOffDays,
+      refundableSecurityPkr: '0.00',
+    });
+
+    await invoiceRepo.save(
+      invoiceRepo.create({
+        challanNumber: 'CH-202612-0001',
+        oneBillReference: '10012026120001',
+        studentId: studentA.id,
+        hostelId: zakariya.id,
+        billingMonth: '2026-12',
+        issueDate: '2026-12-01',
+        dueDate: '2026-12-25',
+        daysInMonth: 31,
+        monthlyRateSnapshot: amounts.monthlyRatePkr,
+        dailyRateSnapshot: amounts.dailyRatePkr,
+        eligibleMessOffDays,
+        messOffDeduction: amounts.messOffDeductionPkr,
+        refundableSecurity: amounts.refundableSecurityPkr,
+        baseMessAmount: amounts.baseMessAmountPkr,
+        adjustmentsTotal: '0.00',
+        lateFineScheduleSnapshot: {
+          mode: LateFineMode.REPLACEMENT,
+          stages: [
+            { stage: 1, daysAfterDueDate: 1, percentage: 5 },
+            { stage: 2, daysAfterDueDate: 10, percentage: 10 },
+            { stage: 3, daysAfterDueDate: 20, percentage: 15 },
+          ],
+        },
+        lateFineApplied: '0.00',
+        totalPayable: amounts.totalPayablePkr,
+        status: InvoiceStatus.UNPAID,
+        roomNumberSnapshot: '101',
+        hasAttendanceDiscrepancy: false,
+        discrepancyCount: 0,
+        generatedByUserId: adminUser.id,
       }),
     );
   }
