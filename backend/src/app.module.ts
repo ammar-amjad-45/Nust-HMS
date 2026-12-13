@@ -3,7 +3,10 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
+import { HostelsModule } from './hostels/hostels.module';
+import { RoomsModule } from './rooms/rooms.module';
 import { StudentsModule } from './students/students.module';
 
 @Module({
@@ -25,7 +28,10 @@ import { StudentsModule } from './students/students.module';
         synchronize: false,
       }),
     }),
+    AuditModule,
     AuthModule,
+    HostelsModule,
+    RoomsModule,
     StudentsModule,
   ],
   controllers: [AppController],

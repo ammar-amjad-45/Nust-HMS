@@ -20,6 +20,7 @@ import {
   UserRole,
 } from '../src/common/constants/enums';
 import { InitAuthAndStudents1765584000000 } from '../src/database/migrations/1765584000000-InitAuthAndStudents';
+import { AddHostelStructureAllocationsAndAudit1765670400000 } from '../src/database/migrations/1765670400000-AddHostelStructureAllocationsAndAudit';
 import { Hostel } from '../src/hostels/entities/hostel.entity';
 import { Student } from '../src/students/entities/student.entity';
 import { User } from '../src/users/entities/user.entity';
@@ -90,7 +91,10 @@ describe('Vertical Slice #1 — Auth & Student Profile (e2e)', () => {
       username: process.env.DB_USERNAME ?? 'postgres',
       password: process.env.DB_PASSWORD ?? '',
       database: 'nust_hms_test',
-      migrations: [InitAuthAndStudents1765584000000],
+      migrations: [
+        InitAuthAndStudents1765584000000,
+        AddHostelStructureAllocationsAndAudit1765670400000,
+      ],
       synchronize: false,
     });
 
@@ -122,7 +126,7 @@ describe('Vertical Slice #1 — Auth & Student Profile (e2e)', () => {
     }
 
     await dataSource.query(
-      'TRUNCATE TABLE "refresh_tokens", "students", "users", "hostels" RESTART IDENTITY CASCADE;',
+      'TRUNCATE TABLE "audit_logs", "room_allocations", "beds", "rooms", "floors", "refresh_tokens", "students", "users", "hostels" RESTART IDENTITY CASCADE;',
     );
 
     const hostelRepo = dataSource.getRepository(Hostel);

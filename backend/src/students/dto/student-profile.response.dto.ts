@@ -1,4 +1,9 @@
-import { Gender, ResidencyStatus } from '../../common/constants/enums';
+import {
+  Gender,
+  ResidencyStatus,
+  RoomType,
+} from '../../common/constants/enums';
+import { RoomAllocation } from '../../rooms/entities/room-allocation.entity';
 import { Student } from '../entities/student.entity';
 
 export interface StudentPersonalDto {
@@ -29,12 +34,22 @@ export interface StudentGuardianDto {
   relationship: string;
 }
 
+export interface StudentRoomAllocationSummaryDto {
+  allocationId: string;
+  floorNumber: number;
+  floorLabel: string;
+  roomNumber: string;
+  roomType: RoomType;
+  bedLabel: string;
+  allocatedAt: string;
+}
+
 export interface StudentHostelDto {
   hostelId: string | null;
   hostelName: string | null;
   hostelCode: string | null;
   joiningDate: string | null;
-  roomAllocation: null;
+  roomAllocation: StudentRoomAllocationSummaryDto | null;
 }
 
 export interface StudentProfileResponseDto {
@@ -52,7 +67,23 @@ export interface StudentProfileResponseDto {
 
 export function toStudentProfileResponseDto(
   student: Student,
+  activeAllocation: RoomAllocation | null = null,
 ): StudentProfileResponseDto {
+  const roomAllocation: StudentRoomAllocationSummaryDto | null =
+    activeAllocation &&
+    student.residencyStatus !== ResidencyStatus.PENDING_ALLOCATION &&
+    activeAllocation.room
+      ? {
+          allocationId: activeAllocation.id,
+          floorNumber: activeAllocation.floor?.floorNumber ?? 0,
+          floorLabel: activeAllocation.floor?.label ?? '',
+          roomNumber: activeAllocation.room.roomNumber,
+          roomType: activeAllocation.room.roomType,
+          bedLabel: activeAllocation.bed?.bedLabel ?? '',
+          allocatedAt: activeAllocation.allocatedAt.toISOString(),
+        }
+      : null;
+
   return {
     id: student.id,
     userId: student.userId,
@@ -86,7 +117,7 @@ export function toStudentProfileResponseDto(
       hostelName: student.hostel?.name ?? null,
       hostelCode: student.hostel?.code ?? null,
       joiningDate: student.joiningDate ?? null,
-      roomAllocation: null,
+      roomAllocation,
     },
     createdAt: student.createdAt.toISOString(),
     updatedAt: student.updatedAt.toISOString(),

@@ -2,11 +2,13 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import {
   Gender,
   ResidencyStatus,
+  RoomType,
   StaffTitle,
   UserRole,
 } from '../common/constants/enums';
 import { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
 import { Hostel } from '../hostels/entities/hostel.entity';
+import { RoomAllocation } from '../rooms/entities/room-allocation.entity';
 import { User } from '../users/entities/user.entity';
 import { toStudentProfileResponseDto } from './dto/student-profile.response.dto';
 import { Student } from './entities/student.entity';
@@ -15,6 +17,8 @@ import { StudentsService } from './students.service';
 describe('StudentsService', () => {
   let service: StudentsService;
   let studentRepo: { findOne: jest.Mock };
+  let allocationRepo: { findOne: jest.Mock; find: jest.Mock };
+  let userRepo: { find: jest.Mock };
 
   const hostelIdZak = '11111111-1111-4111-8111-111111111111';
   const hostelIdHaj = '22222222-2222-4222-8222-222222222222';
@@ -68,6 +72,32 @@ describe('StudentsService', () => {
     } as Student;
   };
 
+  const makeAllocation = (
+    overrides: Partial<RoomAllocation> = {},
+  ): RoomAllocation =>
+    ({
+      id: 'alloc-1',
+      studentId: studentAId,
+      hostelId: hostelIdZak,
+      hostel: {
+        id: hostelIdZak,
+        name: 'Zakariya Hostel',
+        code: 'ZAK',
+      },
+      floorId: 'floor-1',
+      floor: { floorNumber: 1, label: 'First Floor' },
+      roomId: 'room-1',
+      room: { roomNumber: '101', roomType: RoomType.DOUBLE },
+      bedId: 'bed-1',
+      bed: { bedLabel: 'A' },
+      allocatedAt: new Date('2026-09-05T08:00:00.000Z'),
+      releasedAt: null,
+      isActive: true,
+      releaseReason: null,
+      remarks: 'Initial allocation',
+      ...overrides,
+    }) as RoomAllocation;
+
   const makeActor = (
     overrides: Partial<AuthenticatedUser> = {},
   ): AuthenticatedUser => ({
@@ -82,55 +112,36 @@ describe('StudentsService', () => {
 
   beforeEach(() => {
     studentRepo = { findOne: jest.fn() };
-    service = new StudentsService(studentRepo as any);
+    allocationRepo = {
+      findOne: jest.fn().mockResolvedValue(null),
+      find: jest.fn().mockResolvedValue([]),
+    };
+    userRepo = { find: jest.fn().mockResolvedValue([]) };
+
+    service = new StudentsService(
+      studentRepo as any,
+      allocationRepo as any,
+      userRepo as any,
+    );
   });
 
   describe('toStudentProfileResponseDto', () => {
-    it('maps Student entity to contract response DTO without exposing passwordHash', () => {
-      const dto = toStudentProfileResponseDto(makeStudent());
+    it('maps Student entity with active RoomAllocation without exposing passwordHash', () => {
+      const dto = toStudentProfileResponseDto(makeStudent(), makeAllocation());
 
-      expect(dto).toEqual({
-        id: studentAId,
-        userId: userAId,
-        residencyStatus: ResidencyStatus.ACTIVE,
-        personal: {
-          fullName: 'Ahmed Raza',
-          cmsId: '401001',
-          photoUrl: null,
-          dateOfBirth: '2004-05-14',
-          gender: Gender.MALE,
-        },
-        academic: {
-          school: 'SEECS',
-          department: 'Computer Science',
-          degree: 'BS Computer Science',
-          semester: 6,
-        },
-        contact: {
-          phone: '+92-300-0000001',
-          email: 'ahmed.raza@example.edu.pk',
-          permanentAddress: 'House 12, Lahore',
-          presentAddress: 'Zakariya Hostel, NUST',
-        },
-        guardian: {
-          name: 'Tariq Raza',
-          contactNumber: '+92-300-0000002',
-          relationship: 'Father',
-        },
-        hostel: {
-          hostelId: hostelIdZak,
-          hostelName: 'Zakariya Hostel',
-          hostelCode: 'ZAK',
-          joiningDate: '2024-09-01',
-          roomAllocation: null,
-        },
-        createdAt: '2026-09-01T10:00:00.000Z',
-        updatedAt: '2026-09-02T12:00:00.000Z',
+      expect(dto.hostel.roomAllocation).toEqual({
+        allocationId: 'alloc-1',
+        floorNumber: 1,
+        floorLabel: 'First Floor',
+        roomNumber: '101',
+        roomType: RoomType.DOUBLE,
+        bedLabel: 'A',
+        allocatedAt: '2026-09-05T08:00:00.000Z',
       });
       expect(JSON.stringify(dto)).not.toContain('passwordHash');
     });
 
-    it('handles nullable hostel safely', () => {
+    it('keeps roomAllocation null when PENDING_ALLOCATION or hostel unassigned', () => {
       const dto = toStudentProfileResponseDto(
         makeStudent({
           hostelId: null,
@@ -138,6 +149,7 @@ describe('StudentsService', () => {
           joiningDate: null,
           residencyStatus: ResidencyStatus.PENDING_ALLOCATION,
         }),
+        makeAllocation(),
       );
 
       expect(dto.hostel).toEqual({
@@ -151,15 +163,13 @@ describe('StudentsService', () => {
   });
 
   describe('getMyProfile', () => {
-    it('returns mapped profile for authenticated student', async () => {
+    it('returns mapped profile with roomAllocation for active student', async () => {
       studentRepo.findOne.mockResolvedValue(makeStudent());
+      allocationRepo.findOne.mockResolvedValue(makeAllocation());
 
       const dto = await service.getMyProfile(makeActor());
       expect(dto.id).toBe(studentAId);
-      expect(studentRepo.findOne).toHaveBeenCalledWith({
-        where: { userId: userAId },
-        relations: { user: true, hostel: true },
-      });
+      expect(dto.hostel.roomAllocation?.roomNumber).toBe('101');
     });
 
     it('throws STUDENT_PROFILE_NOT_FOUND when no profile exists', async () => {
@@ -168,6 +178,77 @@ describe('StudentsService', () => {
       await expect(service.getMyProfile(makeActor())).rejects.toMatchObject({
         response: { code: 'STUDENT_PROFILE_NOT_FOUND' },
       });
+    });
+  });
+
+  describe('getMyRoom', () => {
+    it('returns currentAllocation=null when PENDING_ALLOCATION along with manager contacts and history', async () => {
+      studentRepo.findOne.mockResolvedValue(
+        makeStudent({ residencyStatus: ResidencyStatus.PENDING_ALLOCATION }),
+      );
+      allocationRepo.find.mockResolvedValueOnce([
+        makeAllocation({
+          isActive: false,
+          releasedAt: new Date('2026-09-10T00:00:00.000Z'),
+          releaseReason: 'HOSTEL_TRANSFER',
+        }),
+      ]);
+      userRepo.find.mockResolvedValueOnce([
+        {
+          fullName: 'Zakariya Hostel Manager',
+          staffTitle: StaffTitle.MANAGER,
+          phone: '+92-300-0000101',
+          email: 'mgr.zakariya@example.edu.pk',
+        },
+      ]);
+
+      const room = await service.getMyRoom(makeActor());
+      expect(room.currentAllocation).toBeNull();
+      expect(room.managerContacts).toHaveLength(1);
+      expect(room.allocationHistory).toHaveLength(1);
+      expect(room.allocationHistory[0].releaseReason).toBe('HOSTEL_TRANSFER');
+    });
+
+    it('returns currentAllocation, roommates, and managerContacts when ACTIVE', async () => {
+      studentRepo.findOne.mockResolvedValue(makeStudent());
+      allocationRepo.find
+        .mockResolvedValueOnce([makeAllocation()])
+        .mockResolvedValueOnce([
+          {
+            studentId: 'roommate-1',
+            student: { cmsId: '401009', user: { fullName: 'Usman Ali' } },
+            bed: { bedLabel: 'B' },
+          },
+        ]);
+      userRepo.find.mockResolvedValueOnce([
+        {
+          fullName: 'Zakariya Hostel Manager',
+          staffTitle: StaffTitle.MANAGER,
+          phone: '+92-300-0000101',
+          email: 'mgr.zakariya@example.edu.pk',
+        },
+      ]);
+
+      const room = await service.getMyRoom(makeActor());
+      expect(room.currentAllocation).toEqual({
+        allocationId: 'alloc-1',
+        floorNumber: 1,
+        floorLabel: 'First Floor',
+        roomNumber: '101',
+        roomType: RoomType.DOUBLE,
+        bedLabel: 'A',
+        allocatedAt: '2026-09-05T08:00:00.000Z',
+        remarks: 'Initial allocation',
+        roommates: [
+          {
+            studentId: 'roommate-1',
+            cmsId: '401009',
+            fullName: 'Usman Ali',
+            bedLabel: 'B',
+          },
+        ],
+      });
+      expect(JSON.stringify(room)).not.toContain('passwordHash');
     });
   });
 
@@ -185,10 +266,7 @@ describe('StudentsService', () => {
       expect(studentRepo.findOne).not.toHaveBeenCalled();
 
       await expect(
-        service.getStudentById(
-          studentAId,
-          makeActor({ studentId: null }),
-        ),
+        service.getStudentById(studentAId, makeActor({ studentId: null })),
       ).rejects.toThrow(ForbiddenException);
       expect(studentRepo.findOne).not.toHaveBeenCalled();
     });

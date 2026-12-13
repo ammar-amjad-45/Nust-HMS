@@ -26,6 +26,12 @@ export class User {
     @Column({ name: 'full_name', type: 'varchar', length: 150 })
     fullName: string;
 
+    @Column({ name: 'phone', type: 'varchar', length: 30, nullable: true })
+    phone: string | null;
+
+    @Column({ name: 'email', type: 'varchar', length: 150, nullable: true })
+    email: string | null;
+
     @Column({ name: 'password_hash', type: 'text' })
     passwordHash: string;
 

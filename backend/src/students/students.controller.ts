@@ -1,11 +1,4 @@
-import {
-  BadRequestException,
-  Controller,
-  Get,
-  Param,
-  ParseUUIDPipe,
-  UseGuards,
-} from '@nestjs/common';
+import { Controller, Get, Param, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -18,17 +11,10 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import type { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
+import { createUuidPipe } from '../common/pipes/uuid-validation.pipe';
 import { StudentsService } from './students.service';
 
-const studentUuidPipe = new ParseUUIDPipe({
-  version: '4',
-  exceptionFactory: () =>
-    new BadRequestException({
-      message: 'The submitted data is invalid',
-      code: 'VALIDATION_ERROR',
-      details: [{ field: 'id', message: 'id must be a valid UUID' }],
-    }),
-});
+const studentUuidPipe = createUuidPipe('id');
 
 @ApiTags('Students')
 @ApiBearerAuth()
@@ -44,6 +30,20 @@ export class StudentsController {
     const data = await this.studentsService.getMyProfile(currentUser);
     return {
       message: 'Student profile retrieved successfully',
+      data,
+    };
+  }
+
+  @Get('me/room')
+  @Roles(UserRole.STUDENT)
+  @ApiOperation({
+    summary:
+      'Retrieve authenticated student active room allocation, roommates, manager contacts, and history',
+  })
+  async getMyRoom(@CurrentUser() currentUser: AuthenticatedUser) {
+    const data = await this.studentsService.getMyRoom(currentUser);
+    return {
+      message: 'Student room details retrieved successfully',
       data,
     };
   }
