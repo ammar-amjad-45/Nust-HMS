@@ -25,6 +25,7 @@ import { AddLeaveRequestsAndExtensions1765843200000 } from '../src/database/migr
 import { AddMessBillingMenuAndFeedback1765929600000 } from '../src/database/migrations/1765929600000-AddMessBillingMenuAndFeedback';
 import { AddMaintenanceVisitorsAndVehicles1766016000000 } from '../src/database/migrations/1766016000000-AddMaintenanceVisitorsAndVehicles';
 import { AddComplaintsAnnouncementsAndNotifications1766102400000 } from '../src/database/migrations/1766102400000-AddComplaintsAnnouncementsAndNotifications';
+import { AddSemesterFreezeAndClearance1766188800000 } from '../src/database/migrations/1766188800000-AddSemesterFreezeAndClearance';
 import { Hostel } from '../src/hostels/entities/hostel.entity';
 import { Student } from '../src/students/entities/student.entity';
 import { User } from '../src/users/entities/user.entity';
@@ -89,6 +90,7 @@ describe('Phase 3A-1 — System Config & PostGIS Geofences (e2e)', () => {
         AddMessBillingMenuAndFeedback1765929600000,
         AddMaintenanceVisitorsAndVehicles1766016000000,
         AddComplaintsAnnouncementsAndNotifications1766102400000,
+        AddSemesterFreezeAndClearance1766188800000,
       ],
       synchronize: false,
     });
@@ -119,7 +121,7 @@ describe('Phase 3A-1 — System Config & PostGIS Geofences (e2e)', () => {
     }
 
     await dataSource.query(
-      'TRUNCATE TABLE "notifications", "announcements", "complaints", "vehicle_registrations", "visitor_requests", "maintenance_status_history", "maintenance_requests", "mess_feedback", "mess_menus", "mess_payment_verifications", "mess_invoice_adjustments", "mess_invoices", "leave_extensions", "leave_requests", "attendance_corrections", "attendance_attempts", "attendance_records", "hostel_geofences", "audit_logs", "room_allocations", "beds", "rooms", "floors", "refresh_tokens", "students", "users", "hostels" RESTART IDENTITY CASCADE;',
+      'TRUNCATE TABLE "clearance_requests", "semester_freeze_requests", "notifications", "announcements", "complaints", "vehicle_registrations", "visitor_requests", "maintenance_status_history", "maintenance_requests", "mess_feedback", "mess_menus", "mess_payment_verifications", "mess_invoice_adjustments", "mess_invoices", "leave_extensions", "leave_requests", "attendance_corrections", "attendance_attempts", "attendance_records", "hostel_geofences", "audit_logs", "room_allocations", "beds", "rooms", "floors", "refresh_tokens", "students", "users", "hostels" RESTART IDENTITY CASCADE;',
     );
 
     await dataSource.query(`

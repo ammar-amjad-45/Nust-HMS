@@ -27,6 +27,7 @@ import {
   ResidencyStatus,
   RoomStatus,
   RoomType,
+  SemesterFreezeStatus,
   StaffTitle,
   UserRole,
   VehicleStatus,
@@ -34,6 +35,7 @@ import {
   VisitorRequestStatus,
 } from '../../common/constants/enums';
 import { Announcement } from '../../announcements/entities/announcement.entity';
+import { SemesterFreezeRequest } from '../../clearance/entities/semester-freeze-request.entity';
 import { Complaint } from '../../complaints/entities/complaint.entity';
 import { Hostel } from '../../hostels/entities/hostel.entity';
 import { LeaveRequest } from '../../leaves/entities/leave-request.entity';
@@ -80,6 +82,7 @@ async function seed() {
   const complaintRepo = AppDataSource.getRepository(Complaint);
   const announcementRepo = AppDataSource.getRepository(Announcement);
   const notificationRepo = AppDataSource.getRepository(Notification);
+  const freezeRepo = AppDataSource.getRepository(SemesterFreezeRequest);
 
   // 1. Seed Hostels (idempotent)
   const ensureHostel = async (name: string, code: string, genderType: Gender) => {
@@ -778,6 +781,25 @@ async function seed() {
         referenceType: 'Announcement',
         referenceId: null,
         isRead: false,
+      }),
+    );
+  }
+
+  // 18. Seed 1 PENDING_MANAGER_REVIEW Semester Freeze Request (SF-2026-0001) for Student B (401002) (idempotent)
+  const existingFreeze = await freezeRepo.findOne({
+    where: { referenceCode: 'SF-2026-0001' },
+  });
+  if (!existingFreeze) {
+    await freezeRepo.save(
+      freezeRepo.create({
+        referenceCode: 'SF-2026-0001',
+        studentId: studentB.id,
+        hostelId: hajveri.id,
+        leavingDate: '2026-12-22',
+        expectedRejoinDate: '2027-02-15',
+        reason: 'Approved academic exchange semester deferral.',
+        supportingDocumentUrl: null,
+        status: SemesterFreezeStatus.PENDING_MANAGER_REVIEW,
       }),
     );
   }

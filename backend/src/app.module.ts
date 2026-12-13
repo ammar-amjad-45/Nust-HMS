@@ -7,12 +7,14 @@ import { AnnouncementsModule } from './announcements/announcements.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
+import { ClearanceModule } from './clearance/clearance.module';
 import { ComplaintsModule } from './complaints/complaints.module';
 import { HostelsModule } from './hostels/hostels.module';
 import { LeavesModule } from './leaves/leaves.module';
 import { MaintenanceModule } from './maintenance/maintenance.module';
 import { MessModule } from './mess/mess.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { ReportsModule } from './reports/reports.module';
 import { RoomsModule } from './rooms/rooms.module';
 import { StudentsModule } from './students/students.module';
 import { SystemConfigModule } from './system-config/system-config.module';
@@ -42,12 +44,14 @@ import { VisitorsModule } from './visitors/visitors.module';
     AuthModule,
     AnnouncementsModule,
     AttendanceModule,
+    ClearanceModule,
     ComplaintsModule,
     HostelsModule,
     LeavesModule,
     MaintenanceModule,
     MessModule,
     NotificationsModule,
+    ReportsModule,
     RoomsModule,
     StudentsModule,
     SystemConfigModule,
