@@ -1,4 +1,5 @@
 import * as bcrypt from 'bcryptjs';
+import { getZonedDateAndMinutes } from '../../attendance/utils/attendance-time.util';
 import { AuditLog } from '../../audit/entities/audit-log.entity';
 import {
   AccountStatus,
@@ -6,6 +7,9 @@ import {
   AuditResult,
   BedStatus,
   Gender,
+  LeaveCancellationStatus,
+  LeaveReturnStatus,
+  LeaveStatus,
   ResidencyStatus,
   RoomStatus,
   RoomType,
@@ -13,6 +17,7 @@ import {
   UserRole,
 } from '../../common/constants/enums';
 import { Hostel } from '../../hostels/entities/hostel.entity';
+import { LeaveRequest } from '../../leaves/entities/leave-request.entity';
 import { Bed } from '../../rooms/entities/bed.entity';
 import { Floor } from '../../rooms/entities/floor.entity';
 import { RoomAllocation } from '../../rooms/entities/room-allocation.entity';
@@ -33,6 +38,7 @@ async function seed() {
   const bedRepo = AppDataSource.getRepository(Bed);
   const allocationRepo = AppDataSource.getRepository(RoomAllocation);
   const auditRepo = AppDataSource.getRepository(AuditLog);
+  const leaveRepo = AppDataSource.getRepository(LeaveRequest);
 
   // 1. Seed Hostels (idempotent)
   const ensureHostel = async (name: string, code: string, genderType: Gender) => {
@@ -351,6 +357,61 @@ async function seed() {
       [72.992, 33.6415],
     ],
   ]);
+
+  // 8. Seed Synthetic Leave Requests (idempotent)
+  const { year: pktY, month: pktM, day: pktD } = getZonedDateAndMinutes(
+    'Asia/Karachi',
+  );
+  const pktDatePlusDays = (daysOffset: number, timeStr: string): Date => {
+    const dt = new Date(Date.UTC(pktY, pktM - 1, pktD + daysOffset));
+    const y = dt.getUTCFullYear();
+    const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(dt.getUTCDate()).padStart(2, '0');
+    return new Date(`${y}-${m}-${d}T${timeStr}+05:00`);
+  };
+
+  const existingLeave1 = await leaveRepo.findOne({
+    where: { referenceCode: 'LV-2026-0001' },
+  });
+  if (!existingLeave1) {
+    await leaveRepo.save(
+      leaveRepo.create({
+        referenceCode: 'LV-2026-0001',
+        studentId: studentA.id,
+        hostelId: zakariya.id,
+        departureAt: pktDatePlusDays(2, '10:00:00'),
+        expectedReturnAt: pktDatePlusDays(7, '18:00:00'),
+        destination: 'Lahore',
+        reason: 'Synthetic family event (pre-departure approved leave)',
+        status: LeaveStatus.APPROVED,
+        returnStatus: LeaveReturnStatus.AWAITING_RETURN,
+        cancellationStatus: LeaveCancellationStatus.NONE,
+        decidedByUserId: mgrZakariya.id,
+        decidedAt: new Date(),
+        managerRemarks: 'Approved via synthetic seed',
+      }),
+    );
+  }
+
+  const existingLeave2 = await leaveRepo.findOne({
+    where: { referenceCode: 'LV-2026-0002' },
+  });
+  if (!existingLeave2) {
+    await leaveRepo.save(
+      leaveRepo.create({
+        referenceCode: 'LV-2026-0002',
+        studentId: studentB.id,
+        hostelId: hajveri.id,
+        departureAt: pktDatePlusDays(3, '09:00:00'),
+        expectedReturnAt: pktDatePlusDays(6, '20:00:00'),
+        destination: 'Rawalpindi',
+        reason: 'Synthetic weekend home visit (pending manager decision)',
+        status: LeaveStatus.PENDING,
+        returnStatus: LeaveReturnStatus.NOT_APPLICABLE,
+        cancellationStatus: LeaveCancellationStatus.NONE,
+      }),
+    );
+  }
 
   console.log('\nSynthetic seed complete! Dev password for all accounts: Password123!');
   console.table([
