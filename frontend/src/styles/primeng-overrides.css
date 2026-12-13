@@ -1,0 +1,50 @@
+/* NUST HMS · PrimeNG component alignment overrides */
+@layer components {
+  .p-dialog-mask {
+    background: rgba(20, 47, 80, 0.45);
+  }
+
+  .p-dialog {
+    border-radius: var(--r-lg);
+    border: 1px solid var(--c-border);
+    box-shadow: 0 12px 32px rgba(16, 24, 40, 0.24);
+    font-family: var(--font);
+  }
+
+  .p-dialog .p-dialog-header {
+    padding: 20px 24px 12px;
+    color: var(--c-navy);
+  }
+
+  .p-dialog .p-dialog-content {
+    padding: 8px 24px 16px;
+    color: var(--c-text);
+  }
+
+  .p-dialog .p-dialog-footer {
+    padding: 16px 24px;
+    border-top: 1px solid var(--c-divider);
+    background: #fafbfc;
+    border-radius: 0 0 var(--r-lg) var(--r-lg);
+  }
+
+  .p-button {
+    font-family: var(--font);
+    font-weight: 500;
+    border-radius: var(--r-md);
+  }
+
+  .p-inputtext,
+  .p-select,
+  .p-datepicker-input {
+    font-family: var(--font);
+    border-color: var(--c-border-strong);
+    border-radius: var(--r-md);
+  }
+
+  .p-inputtext:enabled:focus,
+  .p-select.p-focus {
+    border-color: var(--c-teal);
+    box-shadow: 0 0 0 3px rgba(7, 155, 139, 0.22);
+  }
+}

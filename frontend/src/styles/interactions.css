@@ -1,0 +1,266 @@
+/* NUST HMS · shared interaction states (hover, focus, active, disabled) */
+@layer components {
+  button:not(:disabled),
+  [role='button'],
+  a[href],
+  summary,
+  select:not(:disabled),
+  label.check,
+  .file-drop,
+  input[type='checkbox']:not(:disabled),
+  input[type='radio']:not(:disabled),
+  input[type='date']:not(:disabled),
+  input[type='time']:not(:disabled),
+  input[type='datetime-local']:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  .btn[disabled],
+  .btn[aria-disabled='true'],
+  select:disabled,
+  input:disabled,
+  textarea:disabled {
+    cursor: not-allowed;
+  }
+
+  .btn,
+  .link-btn,
+  .row-btn,
+  .th-sort,
+  .tab,
+  .seg button,
+  .nav,
+  .menu-item,
+  .hub-row,
+  .section-card,
+  .queue-item,
+  .room,
+  a.card,
+  .control,
+  .input-group,
+  .file-drop,
+  .crumb-link,
+  .np-item,
+  .np-markall,
+  .np-viewall,
+  .hdr-btn,
+  .hdr-profile,
+  .bnav a,
+  summary {
+    transition:
+      background-color 0.12s ease,
+      border-color 0.12s ease,
+      color 0.12s ease,
+      box-shadow 0.12s ease;
+  }
+
+  .btn:focus-visible {
+    outline: 2px solid var(--c-teal);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px rgba(7, 155, 139, 0.15);
+  }
+
+  .hdr :focus-visible,
+  .drawer-head :focus-visible {
+    outline-color: #fff;
+  }
+
+  .btn:active:not(:disabled) {
+    transform: none;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--c-header-hover);
+    color: #fff;
+  }
+
+  .btn-primary:active:not(:disabled) {
+    background: var(--c-header-press);
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--c-bg);
+    border-color: #98a2b3;
+    color: var(--c-navy);
+  }
+
+  .btn-secondary:active:not(:disabled) {
+    background: var(--c-tint-blue);
+    border-color: var(--c-blue);
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--c-tint-blue);
+    color: var(--c-header-hover);
+  }
+
+  .btn-ghost:active:not(:disabled) {
+    background: #d9e8f3;
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background: #9b1c13;
+    color: #fff;
+  }
+
+  .btn-danger:active:not(:disabled) {
+    background: #7a1610;
+  }
+
+  .btn-danger-outline:hover:not(:disabled) {
+    background: var(--err-bg);
+    border-color: var(--err-fg);
+    color: var(--err-fg);
+  }
+
+  .btn-danger-outline:active:not(:disabled) {
+    background: #f9d9d5;
+  }
+
+  .btn-ghost-danger {
+    color: var(--err-fg);
+    background: transparent;
+  }
+
+  .btn-ghost-danger:hover:not(:disabled) {
+    background: var(--err-bg);
+    color: #9b1c13;
+  }
+
+  .btn-ghost-danger:active:not(:disabled) {
+    background: #f9d9d5;
+  }
+
+  .btn:disabled,
+  .btn[disabled],
+  .btn[aria-disabled='true'] {
+    background: #e4e8ed;
+    color: #8a94a3;
+    border-color: #e4e8ed;
+    box-shadow: none;
+  }
+
+  .btn-ghost:disabled,
+  .btn-ghost-danger:disabled {
+    background: transparent;
+    border-color: transparent;
+    color: var(--c-disabled);
+  }
+
+  .btn-icon {
+    min-width: 40px;
+  }
+
+  .btn-icon.btn-sm {
+    width: 36px;
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .toast .btn-icon.btn-sm {
+    width: 32px;
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  .is-narrow .btn-icon,
+  .is-narrow .btn-icon.btn-sm {
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .link-btn:hover:not(:disabled) {
+    background: var(--c-tint-blue);
+    color: var(--c-header-hover);
+  }
+
+  .link-btn:active:not(:disabled) {
+    background: #d9e8f3;
+  }
+
+  .row-btn {
+    border-radius: 4px;
+  }
+
+  .row-btn:hover {
+    color: var(--c-header-hover);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .th-sort {
+    border-radius: 4px;
+    padding: 2px 4px;
+    margin: -2px -4px;
+  }
+
+  .th-sort:hover {
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  .th-sort:active {
+    background: rgba(255, 255, 255, 0.22);
+  }
+
+  .tab:hover {
+    color: var(--c-navy);
+    background: var(--c-row-hover);
+    border-bottom-color: var(--c-border-strong);
+  }
+
+  .tab[aria-selected='true']:hover {
+    border-bottom-color: var(--c-teal);
+  }
+
+  .seg button:hover:not([aria-pressed='true']):not(:disabled) {
+    background: rgba(255, 255, 255, 0.65);
+    color: var(--c-navy);
+  }
+
+  .seg button:disabled {
+    color: var(--c-disabled);
+    cursor: not-allowed;
+  }
+
+  .seg button[aria-pressed='true']:hover {
+    box-shadow: 0 1px 4px rgba(16, 24, 40, 0.2);
+  }
+
+  a.card {
+    color: inherit;
+    text-decoration: none;
+    display: flex;
+  }
+
+  a.card:hover {
+    border-color: var(--c-blue);
+    box-shadow: 0 2px 6px rgba(16, 24, 40, 0.08);
+    text-decoration: none;
+  }
+
+  a.card:active {
+    background: var(--c-row-hover);
+  }
+
+  .control:hover:not(:disabled):not([readonly]):not(:focus) {
+    border-color: #98a2b3;
+  }
+
+  .control:focus-visible {
+    outline: none;
+  }
+
+  .input-group:hover:not(:focus-within) {
+    border-color: #98a2b3;
+  }
+
+  .input-group:focus-within > .ic {
+    color: var(--c-teal-text);
+  }
+
+  .input-group input:focus-visible {
+    outline: none;
+  }
+}
