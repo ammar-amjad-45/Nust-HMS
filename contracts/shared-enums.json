@@ -1,0 +1,281 @@
+{
+  "version": "1.0.0",
+  "source": "backend/src/common/constants/enums.ts",
+  "note": "Exact canonical enums shared across Database CHECK constraints, NestJS Backend, and Angular Frontend.",
+  "enums": {
+    "UserRole": [
+      "STUDENT",
+      "HOSTEL_MANAGER",
+      "SYSTEM_ADMIN"
+    ],
+    "PortalRoute": [
+      "STUDENT",
+      "MANAGER",
+      "ADMIN"
+    ],
+    "StaffTitle": [
+      "MANAGER",
+      "CARETAKER",
+      "ADMIN"
+    ],
+    "AccountStatus": [
+      "ACTIVE",
+      "INACTIVE",
+      "SUSPENDED"
+    ],
+    "Gender": [
+      "MALE",
+      "FEMALE"
+    ],
+    "ResidencyStatus": [
+      "PENDING_ALLOCATION",
+      "ACTIVE",
+      "FROZEN",
+      "CLEARED"
+    ],
+    "ProfileScope": [
+      "FULL",
+      "OPERATIONAL"
+    ],
+    "RoomType": [
+      "SINGLE",
+      "DOUBLE",
+      "TRIPLE",
+      "QUAD"
+    ],
+    "RoomStatus": [
+      "AVAILABLE",
+      "OCCUPIED",
+      "MAINTENANCE",
+      "INACTIVE"
+    ],
+    "BedStatus": [
+      "AVAILABLE",
+      "OCCUPIED",
+      "MAINTENANCE",
+      "INACTIVE"
+    ],
+    "AuditResult": [
+      "SUCCESS",
+      "FAILURE"
+    ],
+    "AuditAction": [
+      "HOSTEL_CREATED",
+      "HOSTEL_UPDATED",
+      "FLOOR_CREATED",
+      "FLOOR_UPDATED",
+      "ROOM_CREATED",
+      "ROOM_UPDATED",
+      "BED_CREATED",
+      "BED_UPDATED",
+      "STUDENT_HOSTEL_ASSIGNED",
+      "ROOM_BED_ALLOCATED",
+      "ROOM_BED_RELEASED",
+      "SYSTEM_CONFIG_UPDATED",
+      "HOSTEL_GEOFENCE_UPDATED",
+      "ATTENDANCE_MANUAL_VERIFIED",
+      "ATTENDANCE_CORRECTED",
+      "LEAVE_APPROVED",
+      "LEAVE_REJECTED",
+      "LEAVE_CANCELLED",
+      "LEAVE_CANCELLATION_DECIDED",
+      "LEAVE_EXTENSION_DECIDED",
+      "LEAVE_RETURN_RECORDED",
+      "MESS_BILLING_CONFIG_UPDATED",
+      "MESS_INVOICE_GENERATED",
+      "MESS_INVOICE_ADJUSTED",
+      "MESS_PAYMENT_VERIFIED",
+      "MESS_MENU_UPDATED",
+      "MESS_FEEDBACK_UPDATED",
+      "MAINTENANCE_ASSIGNED",
+      "MAINTENANCE_STATUS_UPDATED",
+      "MAINTENANCE_RESOLUTION_CONFIRMED",
+      "MAINTENANCE_REOPENED",
+      "VISITOR_DECIDED",
+      "VEHICLE_DECIDED",
+      "COMPLAINT_UPDATED",
+      "ANNOUNCEMENT_PUBLISHED",
+      "ANNOUNCEMENT_UPDATED",
+      "ANNOUNCEMENT_ARCHIVED",
+      "SEMESTER_FREEZE_REVIEWED",
+      "SEMESTER_FREEZE_DECIDED",
+      "CLEARANCE_HOSTEL_VERIFIED",
+      "CLEARANCE_MESS_VERIFIED",
+      "CLEARANCE_FEE_VERIFIED",
+      "CLEARANCE_COMPLETED"
+    ],
+    "AttendanceStatus": [
+      "PRESENT_GPS",
+      "PRESENT_MANUAL",
+      "ABSENT",
+      "ON_LEAVE"
+    ],
+    "AttendanceVerificationMethod": [
+      "GPS",
+      "MANUAL",
+      "SYSTEM"
+    ],
+    "AttendanceAttemptOutcome": [
+      "PASSED",
+      "FAILED_ACCURACY",
+      "FAILED_OUTSIDE_GEOFENCE",
+      "FAILED_WINDOW_CLOSED",
+      "FAILED_NO_GEOFENCE"
+    ],
+    "LeaveStatus": [
+      "PENDING",
+      "APPROVED",
+      "REJECTED",
+      "CANCELLED"
+    ],
+    "LeaveReturnStatus": [
+      "NOT_APPLICABLE",
+      "AWAITING_RETURN",
+      "RETURNED"
+    ],
+    "LeaveCancellationStatus": [
+      "NONE",
+      "PENDING",
+      "APPROVED",
+      "REJECTED"
+    ],
+    "LeaveExtensionStatus": [
+      "PENDING",
+      "APPROVED",
+      "REJECTED"
+    ],
+    "InvoiceStatus": [
+      "UNPAID",
+      "PENDING_VERIFICATION",
+      "PAID"
+    ],
+    "LateFineMode": [
+      "REPLACEMENT",
+      "CUMULATIVE"
+    ],
+    "PaymentChannel": [
+      "ASKARI_BANK",
+      "ONE_BILL",
+      "OTHER_BANK"
+    ],
+    "ResponsibleDepartment": [
+      "ACCOUNTS_DEPARTMENT",
+      "MESS_DEPARTMENT",
+      "DD_HOSTELS"
+    ],
+    "DayOfWeek": [
+      "MONDAY",
+      "TUESDAY",
+      "WEDNESDAY",
+      "THURSDAY",
+      "FRIDAY",
+      "SATURDAY",
+      "SUNDAY"
+    ],
+    "MealType": [
+      "BREAKFAST",
+      "LUNCH",
+      "DINNER"
+    ],
+    "MessFeedbackCategory": [
+      "FOOD_QUALITY",
+      "QUANTITY",
+      "HYGIENE",
+      "MENU_VARIETY"
+    ],
+    "MessFeedbackStatus": [
+      "SUBMITTED",
+      "REVIEWED",
+      "ADDRESSED"
+    ],
+    "MaintenanceCategory": [
+      "ELECTRICAL",
+      "PLUMBING",
+      "FURNITURE",
+      "CLEANING",
+      "OTHER"
+    ],
+    "MaintenancePriority": [
+      "LOW",
+      "MEDIUM",
+      "HIGH",
+      "URGENT"
+    ],
+    "MaintenanceStatus": [
+      "PENDING",
+      "ASSIGNED",
+      "IN_PROGRESS",
+      "COMPLETED"
+    ],
+    "VisitorRequestStatus": [
+      "PENDING",
+      "APPROVED",
+      "REJECTED"
+    ],
+    "VehicleType": [
+      "CAR",
+      "MOTORCYCLE",
+      "BICYCLE",
+      "OTHER"
+    ],
+    "VehicleStatus": [
+      "PENDING",
+      "APPROVED",
+      "REJECTED"
+    ],
+    "ComplaintCategory": [
+      "MESS_SERVICE",
+      "CLEANLINESS",
+      "AMENITIES",
+      "STAFF_BEHAVIOUR",
+      "ADMIN_GRIEVANCE",
+      "OTHER"
+    ],
+    "ComplaintStatus": [
+      "SUBMITTED",
+      "UNDER_REVIEW",
+      "RESOLVED",
+      "DISMISSED"
+    ],
+    "AnnouncementScope": [
+      "UNIVERSITY_WIDE",
+      "HOSTEL_SPECIFIC"
+    ],
+    "AnnouncementPriority": [
+      "NORMAL",
+      "IMPORTANT",
+      "URGENT"
+    ],
+    "NotificationType": [
+      "ATTENDANCE",
+      "LEAVE",
+      "MESS_BILLING",
+      "MAINTENANCE",
+      "VISITOR",
+      "VEHICLE",
+      "COMPLAINT",
+      "ANNOUNCEMENT",
+      "CLEARANCE",
+      "SYSTEM"
+    ],
+    "SemesterFreezeStatus": [
+      "PENDING_MANAGER_REVIEW",
+      "FORWARDED_TO_DD_HOSTELS",
+      "APPROVED",
+      "REJECTED"
+    ],
+    "ClearanceStatus": [
+      "CHECKOUT_REQUESTED",
+      "HOSTEL_CLEARANCE_PENDING",
+      "MESS_CLEARANCE_PENDING",
+      "FEE_CLEARANCE_PENDING",
+      "FULLY_CLEARED",
+      "REJECTED"
+    ],
+    "ClearanceStageStatus": [
+      "PENDING",
+      "CLEARED",
+      "HOLD"
+    ]
+  }
+}

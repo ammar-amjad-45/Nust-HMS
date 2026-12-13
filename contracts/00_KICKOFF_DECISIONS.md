@@ -1,12 +1,12 @@
 # NUST HMS — Kickoff Technical Contract (Approved Baseline — v1.0)
 
-Status: **Approved by Frontend (Person 1) & Backend (Person 2)** | Pending DB Review (Person 3 — defaults enforced per `05_DATABASE_CONTRACT_STANDARD.md`)
+Status: **Approved by Frontend (Person 1), Backend (Person 2) & Database (Person 3)**
 
 ## 1. Pinned Software Versions (Resolves O-01)
 - Node.js: 24 LTS (v24.24.0 verified on Backend; accepted by Frontend subject to dependency compatibility)
 - Frontend: Angular 21 + PrimeNG 21 + Tailwind CSS
 - Backend: NestJS 11 + TypeORM 0.3.x
-- Database: PostgreSQL 18 (local dev) / PostGIS-compatible image aligned before Phase 3 Attendance
+- Database: Docker `postgis/postgis:17-3.5` (PostgreSQL 17 + PostGIS 3.5 via root `docker-compose.yml` for cross-team parity; local PostgreSQL 18 + PostGIS also compatible)
 
 ## 2. Backend <-> Frontend API Rules (Locks 04_API_CONTRACT_STANDARD)
 - Base Prefix: `/api/v1`
