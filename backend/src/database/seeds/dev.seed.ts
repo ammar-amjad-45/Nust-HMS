@@ -3,9 +3,13 @@ import { getZonedDateAndMinutes } from '../../attendance/utils/attendance-time.u
 import { AuditLog } from '../../audit/entities/audit-log.entity';
 import {
   AccountStatus,
+  AnnouncementPriority,
+  AnnouncementScope,
   AuditAction,
   AuditResult,
   BedStatus,
+  ComplaintCategory,
+  ComplaintStatus,
   DayOfWeek,
   Gender,
   InvoiceStatus,
@@ -19,6 +23,7 @@ import {
   MealType,
   MessFeedbackCategory,
   MessFeedbackStatus,
+  NotificationType,
   ResidencyStatus,
   RoomStatus,
   RoomType,
@@ -28,6 +33,8 @@ import {
   VehicleType,
   VisitorRequestStatus,
 } from '../../common/constants/enums';
+import { Announcement } from '../../announcements/entities/announcement.entity';
+import { Complaint } from '../../complaints/entities/complaint.entity';
 import { Hostel } from '../../hostels/entities/hostel.entity';
 import { LeaveRequest } from '../../leaves/entities/leave-request.entity';
 import { getEligibleMessOffDates } from '../../leaves/utils/mess-off-calculator.util';
@@ -37,6 +44,7 @@ import { MessFeedback } from '../../mess/entities/mess-feedback.entity';
 import { MessInvoice } from '../../mess/entities/mess-invoice.entity';
 import { MessMenu } from '../../mess/entities/mess-menu.entity';
 import { calculateInvoiceAmounts } from '../../mess/utils/money-billing.util';
+import { Notification } from '../../notifications/entities/notification.entity';
 import { Bed } from '../../rooms/entities/bed.entity';
 import { Floor } from '../../rooms/entities/floor.entity';
 import { RoomAllocation } from '../../rooms/entities/room-allocation.entity';
@@ -69,6 +77,9 @@ async function seed() {
   );
   const visitorRepo = AppDataSource.getRepository(VisitorRequest);
   const vehicleRepo = AppDataSource.getRepository(VehicleRegistration);
+  const complaintRepo = AppDataSource.getRepository(Complaint);
+  const announcementRepo = AppDataSource.getRepository(Announcement);
+  const notificationRepo = AppDataSource.getRepository(Notification);
 
   // 1. Seed Hostels (idempotent)
   const ensureHostel = async (name: string, code: string, genderType: Gender) => {
@@ -670,6 +681,103 @@ async function seed() {
         parkingReason: 'Daily commute between H-12 departments and hostel',
         documentUrls: [],
         status: VehicleStatus.PENDING,
+      }),
+    );
+  }
+
+  // 15. Seed 1 Routine Complaint (CM-2026-0001) & 1 Confidential Grievance (CM-2026-0002) (idempotent)
+  const existingRoutineCm = await complaintRepo.findOne({
+    where: { referenceCode: 'CM-2026-0001' },
+  });
+  if (!existingRoutineCm) {
+    await complaintRepo.save(
+      complaintRepo.create({
+        referenceCode: 'CM-2026-0001',
+        studentId: studentA.id,
+        hostelId: zakariya.id,
+        category: ComplaintCategory.CLEANLINESS,
+        isConfidentialAgainstManager: false,
+        subject: 'First Floor Washroom Cleanliness',
+        description:
+          'First floor washroom corridor requires scheduled morning cleaning.',
+        attachmentUrls: [],
+        status: ComplaintStatus.SUBMITTED,
+      }),
+    );
+  }
+
+  const existingConfCm = await complaintRepo.findOne({
+    where: { referenceCode: 'CM-2026-0002' },
+  });
+  if (!existingConfCm) {
+    await complaintRepo.save(
+      complaintRepo.create({
+        referenceCode: 'CM-2026-0002',
+        studentId: studentA.id,
+        hostelId: zakariya.id,
+        category: ComplaintCategory.ADMIN_GRIEVANCE,
+        isConfidentialAgainstManager: true,
+        subject: 'Confidential Administrative Grievance',
+        description:
+          'Escalated grievance intended strictly for System Administrator review.',
+        attachmentUrls: [],
+        status: ComplaintStatus.SUBMITTED,
+      }),
+    );
+  }
+
+  // 16. Seed University-Wide & Zakariya-Specific Announcements (idempotent)
+  const existingUniAnn = await announcementRepo.findOne({
+    where: { title: 'Welcome to NUST HMS' },
+  });
+  if (!existingUniAnn) {
+    await announcementRepo.save(
+      announcementRepo.create({
+        title: 'Welcome to NUST HMS',
+        body: 'All hostel residents are requested to keep their profile details up to date and submit nightly attendance within the active window.',
+        scope: AnnouncementScope.UNIVERSITY_WIDE,
+        hostelId: null,
+        priority: AnnouncementPriority.IMPORTANT,
+        isActive: true,
+        publishedAt: new Date(),
+        publishedByUserId: adminUser.id,
+      }),
+    );
+  }
+
+  const existingZakAnn = await announcementRepo.findOne({
+    where: { title: 'Zakariya Hostel Mess Timing Update' },
+  });
+  if (!existingZakAnn) {
+    await announcementRepo.save(
+      announcementRepo.create({
+        title: 'Zakariya Hostel Mess Timing Update',
+        body: 'Zakariya Hostel dinner hours are 19:30 to 21:30 PKT effective immediately.',
+        scope: AnnouncementScope.HOSTEL_SPECIFIC,
+        hostelId: zakariya.id,
+        priority: AnnouncementPriority.NORMAL,
+        isActive: true,
+        publishedAt: new Date(),
+        publishedByUserId: mgrZakariya.id,
+      }),
+    );
+  }
+
+  // 17. Seed 1 Unread Notification for Student A (idempotent)
+  const existingNotifCount = await notificationRepo.count({
+    where: { userId: studentA.userId },
+  });
+  if (existingNotifCount === 0) {
+    await notificationRepo.save(
+      notificationRepo.create({
+        userId: studentA.userId,
+        type: NotificationType.ANNOUNCEMENT,
+        title: 'Welcome to NUST HMS',
+        message:
+          'New university-wide announcement published: Welcome to NUST HMS.',
+        referenceType: 'Announcement',
+        referenceId: null,
+        isRead: false,
       }),
     );
   }

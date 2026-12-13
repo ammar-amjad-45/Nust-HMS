@@ -3,13 +3,16 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { AnnouncementsModule } from './announcements/announcements.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
+import { ComplaintsModule } from './complaints/complaints.module';
 import { HostelsModule } from './hostels/hostels.module';
 import { LeavesModule } from './leaves/leaves.module';
 import { MaintenanceModule } from './maintenance/maintenance.module';
 import { MessModule } from './mess/mess.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { RoomsModule } from './rooms/rooms.module';
 import { StudentsModule } from './students/students.module';
 import { SystemConfigModule } from './system-config/system-config.module';
@@ -37,11 +40,14 @@ import { VisitorsModule } from './visitors/visitors.module';
     }),
     AuditModule,
     AuthModule,
+    AnnouncementsModule,
     AttendanceModule,
+    ComplaintsModule,
     HostelsModule,
     LeavesModule,
     MaintenanceModule,
     MessModule,
+    NotificationsModule,
     RoomsModule,
     StudentsModule,
     SystemConfigModule,
