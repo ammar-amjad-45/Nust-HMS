@@ -19,7 +19,7 @@ Status: **Approved by Frontend (Person 1), Backend (Person 2) & Database (Person
 - Timestamps & Timezone: Stored in UTC (`timestamptz`), sent as ISO 8601 UTC; nightly attendance window (`10:30 PM–11:30 PM`) evaluated in `Asia/Karachi`; date-only fields use `YYYY-MM-DD`
 - Money Format in JSON: Fixed 2-decimal string in PKR (e.g., `"20700.00"`) matching PostgreSQL `numeric(12,2)`
 
-## 3. Backend <-> Database Rules (Locks 05_DATABASE_CONTRACT_STANDARD)
+## 3. Backend <-> Database Rules (Locks `DATABASE_CONTRACT_STANDARD.md`)
 - Single Migration Authority: TypeORM migrations in `backend/src/database/migrations/` (`synchronize: false` permanently; Person 3 reviews schema/constraints and maintains ERD/data dictionary in `database/`)
 - Schema Name: `public`
 - Primary Keys: `UUID` (`gen_random_uuid()`)

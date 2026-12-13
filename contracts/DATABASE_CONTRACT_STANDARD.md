@@ -1,4 +1,4 @@
-# 05. Database Contract Standard (Approved Baseline v1.0)
+# Database Contract Standard (Approved Baseline v1.0)
 
 **Owner:** Person 3 (Database) | **Reviewers:** Person 2 (Backend), Person 1 (Frontend)  
 **Authoritative Migrations:** TypeORM migrations in `backend/src/database/migrations/` (`synchronize: false` permanently).

@@ -145,6 +145,11 @@ Table room_allocations {
   remarks text [null]
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    bed_id [unique, name: 'uq_room_allocations_active_bed', note: 'Partial unique: WHERE is_active = true']
+    student_id [unique, name: 'uq_room_allocations_active_student', note: 'Partial unique: WHERE is_active = true']
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -259,6 +264,10 @@ Table leave_extensions {
   manager_remarks text [null]
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    leave_request_id [unique, name: 'uq_leave_extensions_one_pending_per_leave', note: "Partial unique: WHERE status = 'PENDING'"]
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -411,6 +420,10 @@ Table visitor_requests {
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   deleted_at timestamptz [null]
+
+  Indexes {
+    (`UPPER(registration_number)`) [unique, name: 'uq_vehicle_registrations_active_reg', note: "Partial unique: WHERE status IN ('PENDING', 'APPROVED') AND deleted_at IS NULL"]
+  }
 }
 
 Table vehicle_registrations {
@@ -435,6 +448,10 @@ Table vehicle_registrations {
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   deleted_at timestamptz [null]
+
+  Indexes {
+    (`UPPER(registration_number)`) [unique, name: 'uq_vehicle_registrations_active_reg', note: "Partial unique: WHERE status IN ('PENDING', 'APPROVED') AND deleted_at IS NULL"]
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -511,6 +528,10 @@ Table semester_freeze_requests {
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   deleted_at timestamptz [null]
+
+  Indexes {
+    student_id [unique, name: 'uq_semester_freeze_one_open_per_student', note: "Partial unique: WHERE status IN ('PENDING_MANAGER_REVIEW', 'FORWARDED_TO_DD_HOSTELS') AND deleted_at IS NULL"]
+  }
 }
 
 Table clearance_requests {
@@ -545,4 +566,8 @@ Table clearance_requests {
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   deleted_at timestamptz [null]
+
+  Indexes {
+    student_id [unique, name: 'uq_clearance_one_open_per_student', note: "Partial unique: WHERE status IN ('CHECKOUT_REQUESTED', 'HOSTEL_CLEARANCE_PENDING', 'MESS_CLEARANCE_PENDING', 'FEE_CLEARANCE_PENDING') AND deleted_at IS NULL"]
+  }
 }
