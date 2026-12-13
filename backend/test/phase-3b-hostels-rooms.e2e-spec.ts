@@ -26,6 +26,7 @@ import { AddHostelStructureAllocationsAndAudit1765670400000 } from '../src/datab
 import { AddSystemConfigGeofencesAndAttendance1765756800000 } from '../src/database/migrations/1765756800000-AddSystemConfigGeofencesAndAttendance';
 import { AddLeaveRequestsAndExtensions1765843200000 } from '../src/database/migrations/1765843200000-AddLeaveRequestsAndExtensions';
 import { AddMessBillingMenuAndFeedback1765929600000 } from '../src/database/migrations/1765929600000-AddMessBillingMenuAndFeedback';
+import { AddMaintenanceVisitorsAndVehicles1766016000000 } from '../src/database/migrations/1766016000000-AddMaintenanceVisitorsAndVehicles';
 import { Hostel } from '../src/hostels/entities/hostel.entity';
 import { Bed } from '../src/rooms/entities/bed.entity';
 import { Floor } from '../src/rooms/entities/floor.entity';
@@ -75,6 +76,7 @@ describe('Phase 3B — Hostels, Rooms, Allocations & Audit (e2e)', () => {
         AddSystemConfigGeofencesAndAttendance1765756800000,
         AddLeaveRequestsAndExtensions1765843200000,
         AddMessBillingMenuAndFeedback1765929600000,
+        AddMaintenanceVisitorsAndVehicles1766016000000,
       ],
       synchronize: false,
     });
@@ -106,7 +108,7 @@ describe('Phase 3B — Hostels, Rooms, Allocations & Audit (e2e)', () => {
     }
 
     await dataSource.query(
-      'TRUNCATE TABLE "mess_feedback", "mess_menus", "mess_payment_verifications", "mess_invoice_adjustments", "mess_invoices", "leave_extensions", "leave_requests", "attendance_corrections", "attendance_attempts", "attendance_records", "hostel_geofences", "audit_logs", "room_allocations", "beds", "rooms", "floors", "refresh_tokens", "students", "users", "hostels" RESTART IDENTITY CASCADE;',
+      'TRUNCATE TABLE "vehicle_registrations", "visitor_requests", "maintenance_status_history", "maintenance_requests", "mess_feedback", "mess_menus", "mess_payment_verifications", "mess_invoice_adjustments", "mess_invoices", "leave_extensions", "leave_requests", "attendance_corrections", "attendance_attempts", "attendance_records", "hostel_geofences", "audit_logs", "room_allocations", "beds", "rooms", "floors", "refresh_tokens", "students", "users", "hostels" RESTART IDENTITY CASCADE;',
     );
 
     const hostelRepo = dataSource.getRepository(Hostel);

@@ -13,6 +13,9 @@ import {
   LeaveCancellationStatus,
   LeaveReturnStatus,
   LeaveStatus,
+  MaintenanceCategory,
+  MaintenancePriority,
+  MaintenanceStatus,
   MealType,
   MessFeedbackCategory,
   MessFeedbackStatus,
@@ -21,10 +24,15 @@ import {
   RoomType,
   StaffTitle,
   UserRole,
+  VehicleStatus,
+  VehicleType,
+  VisitorRequestStatus,
 } from '../../common/constants/enums';
 import { Hostel } from '../../hostels/entities/hostel.entity';
 import { LeaveRequest } from '../../leaves/entities/leave-request.entity';
 import { getEligibleMessOffDates } from '../../leaves/utils/mess-off-calculator.util';
+import { MaintenanceStatusHistory } from '../../maintenance/entities/maintenance-status-history.entity';
+import { MaintenanceRequest } from '../../maintenance/entities/maintenance-request.entity';
 import { MessFeedback } from '../../mess/entities/mess-feedback.entity';
 import { MessInvoice } from '../../mess/entities/mess-invoice.entity';
 import { MessMenu } from '../../mess/entities/mess-menu.entity';
@@ -35,6 +43,8 @@ import { RoomAllocation } from '../../rooms/entities/room-allocation.entity';
 import { Room } from '../../rooms/entities/room.entity';
 import { Student } from '../../students/entities/student.entity';
 import { User } from '../../users/entities/user.entity';
+import { VehicleRegistration } from '../../vehicles/entities/vehicle-registration.entity';
+import { VisitorRequest } from '../../visitors/entities/visitor-request.entity';
 import { AppDataSource } from '../data-source';
 
 async function seed() {
@@ -53,6 +63,12 @@ async function seed() {
   const menuRepo = AppDataSource.getRepository(MessMenu);
   const feedbackRepo = AppDataSource.getRepository(MessFeedback);
   const invoiceRepo = AppDataSource.getRepository(MessInvoice);
+  const maintenanceRepo = AppDataSource.getRepository(MaintenanceRequest);
+  const maintenanceHistoryRepo = AppDataSource.getRepository(
+    MaintenanceStatusHistory,
+  );
+  const visitorRepo = AppDataSource.getRepository(VisitorRequest);
+  const vehicleRepo = AppDataSource.getRepository(VehicleRegistration);
 
   // 1. Seed Hostels (idempotent)
   const ensureHostel = async (name: string, code: string, genderType: Gender) => {
@@ -574,6 +590,86 @@ async function seed() {
         hasAttendanceDiscrepancy: false,
         discrepancyCount: 0,
         generatedByUserId: adminUser.id,
+      }),
+    );
+  }
+
+  // 12. Seed 1 PENDING Maintenance Request (MT-2026-0001) + initial history (idempotent)
+  const existingMaint = await maintenanceRepo.findOne({
+    where: { referenceCode: 'MT-2026-0001' },
+  });
+  if (!existingMaint) {
+    const savedMaint = await maintenanceRepo.save(
+      maintenanceRepo.create({
+        referenceCode: 'MT-2026-0001',
+        studentId: studentA.id,
+        hostelId: zakariya.id,
+        roomId: zakRoom101.id,
+        category: MaintenanceCategory.ELECTRICAL,
+        priority: MaintenancePriority.MEDIUM,
+        locationDescription: 'Room 101 - Study Desk Socket',
+        description:
+          'Synthetic sample maintenance request: power outlet sparks intermittently.',
+        photoUrls: [],
+        status: MaintenanceStatus.PENDING,
+        studentResolutionConfirmed: false,
+        reopenCount: 0,
+      }),
+    );
+    await maintenanceHistoryRepo.save(
+      maintenanceHistoryRepo.create({
+        maintenanceRequestId: savedMaint.id,
+        changedByUserId: studentA.userId,
+        previousStatus: null,
+        newStatus: MaintenanceStatus.PENDING,
+        remarks: 'Maintenance request submitted by student',
+      }),
+    );
+  }
+
+  // 13. Seed 1 PENDING Visitor Request (VS-2026-0001) (idempotent)
+  const existingVisitor = await visitorRepo.findOne({
+    where: { referenceCode: 'VS-2026-0001' },
+  });
+  if (!existingVisitor) {
+    const tomorrow = new Date(Date.UTC(pktY, pktM - 1, pktD + 1));
+    const tomorrowStr = `${tomorrow.getUTCFullYear()}-${String(tomorrow.getUTCMonth() + 1).padStart(2, '0')}-${String(tomorrow.getUTCDate()).padStart(2, '0')}`;
+    await visitorRepo.save(
+      visitorRepo.create({
+        referenceCode: 'VS-2026-0001',
+        studentId: studentA.id,
+        hostelId: zakariya.id,
+        visitorName: 'Salman Tariq',
+        visitorCnic: '35202-1112223-1',
+        visitorPhone: '+92-300-5551234',
+        relationship: 'Brother',
+        visitDate: tomorrowStr,
+        expectedArrivalTime: '16:00',
+        purpose: 'Delivering winter books and clothes at campus gate',
+        status: VisitorRequestStatus.PENDING,
+      }),
+    );
+  }
+
+  // 14. Seed 1 PENDING Vehicle Registration (VH-2026-0001) (idempotent)
+  const existingVehicle = await vehicleRepo.findOne({
+    where: { referenceCode: 'VH-2026-0001' },
+  });
+  if (!existingVehicle) {
+    await vehicleRepo.save(
+      vehicleRepo.create({
+        referenceCode: 'VH-2026-0001',
+        studentId: studentA.id,
+        hostelId: zakariya.id,
+        registrationNumber: 'ICT-1234',
+        vehicleType: VehicleType.MOTORCYCLE,
+        makeModel: 'Honda CD 70 (2024)',
+        colour: 'Black',
+        ownershipInfo: 'Father (Tariq Mahmood) - Authorization attached',
+        drivingLicenceNumber: 'ISB-DL-2025-9988',
+        parkingReason: 'Daily commute between H-12 departments and hostel',
+        documentUrls: [],
+        status: VehicleStatus.PENDING,
       }),
     );
   }

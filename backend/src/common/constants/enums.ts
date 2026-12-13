@@ -93,6 +93,12 @@ export enum AuditAction {
     MESS_PAYMENT_VERIFIED = 'MESS_PAYMENT_VERIFIED',
     MESS_MENU_UPDATED = 'MESS_MENU_UPDATED',
     MESS_FEEDBACK_UPDATED = 'MESS_FEEDBACK_UPDATED',
+    MAINTENANCE_ASSIGNED = 'MAINTENANCE_ASSIGNED',
+    MAINTENANCE_STATUS_UPDATED = 'MAINTENANCE_STATUS_UPDATED',
+    MAINTENANCE_RESOLUTION_CONFIRMED = 'MAINTENANCE_RESOLUTION_CONFIRMED',
+    MAINTENANCE_REOPENED = 'MAINTENANCE_REOPENED',
+    VISITOR_DECIDED = 'VISITOR_DECIDED',
+    VEHICLE_DECIDED = 'VEHICLE_DECIDED',
 }
 
 export enum AttendanceStatus {
@@ -192,4 +198,45 @@ export enum MessFeedbackStatus {
     SUBMITTED = 'SUBMITTED',
     REVIEWED = 'REVIEWED',
     ADDRESSED = 'ADDRESSED',
+}
+
+export enum MaintenanceCategory {
+    ELECTRICAL = 'ELECTRICAL',
+    PLUMBING = 'PLUMBING',
+    FURNITURE = 'FURNITURE',
+    CLEANING = 'CLEANING',
+    OTHER = 'OTHER',
+}
+
+export enum MaintenancePriority {
+    LOW = 'LOW',
+    MEDIUM = 'MEDIUM',
+    HIGH = 'HIGH',
+    URGENT = 'URGENT',
+}
+
+export enum MaintenanceStatus {
+    PENDING = 'PENDING',
+    ASSIGNED = 'ASSIGNED',
+    IN_PROGRESS = 'IN_PROGRESS',
+    COMPLETED = 'COMPLETED',
+}
+
+export enum VisitorRequestStatus {
+    PENDING = 'PENDING',
+    APPROVED = 'APPROVED',
+    REJECTED = 'REJECTED',
+}
+
+export enum VehicleType {
+    CAR = 'CAR',
+    MOTORCYCLE = 'MOTORCYCLE',
+    BICYCLE = 'BICYCLE',
+    OTHER = 'OTHER',
+}
+
+export enum VehicleStatus {
+    PENDING = 'PENDING',
+    APPROVED = 'APPROVED',
+    REJECTED = 'REJECTED',
 }
