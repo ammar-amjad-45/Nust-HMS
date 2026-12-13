@@ -15,12 +15,14 @@ import {
   AccountStatus,
   Gender,
   PortalRoute,
+  ProfileScope,
   ResidencyStatus,
   StaffTitle,
   UserRole,
 } from '../src/common/constants/enums';
 import { InitAuthAndStudents1765584000000 } from '../src/database/migrations/1765584000000-InitAuthAndStudents';
 import { AddHostelStructureAllocationsAndAudit1765670400000 } from '../src/database/migrations/1765670400000-AddHostelStructureAllocationsAndAudit';
+import { AddSystemConfigGeofencesAndAttendance1765756800000 } from '../src/database/migrations/1765756800000-AddSystemConfigGeofencesAndAttendance';
 import { Hostel } from '../src/hostels/entities/hostel.entity';
 import { Student } from '../src/students/entities/student.entity';
 import { User } from '../src/users/entities/user.entity';
@@ -94,6 +96,7 @@ describe('Vertical Slice #1 — Auth & Student Profile (e2e)', () => {
       migrations: [
         InitAuthAndStudents1765584000000,
         AddHostelStructureAllocationsAndAudit1765670400000,
+        AddSystemConfigGeofencesAndAttendance1765756800000,
       ],
       synchronize: false,
     });
@@ -126,7 +129,7 @@ describe('Vertical Slice #1 — Auth & Student Profile (e2e)', () => {
     }
 
     await dataSource.query(
-      'TRUNCATE TABLE "audit_logs", "room_allocations", "beds", "rooms", "floors", "refresh_tokens", "students", "users", "hostels" RESTART IDENTITY CASCADE;',
+      'TRUNCATE TABLE "attendance_corrections", "attendance_attempts", "attendance_records", "hostel_geofences", "audit_logs", "room_allocations", "beds", "rooms", "floors", "refresh_tokens", "students", "users", "hostels" RESTART IDENTITY CASCADE;',
     );
 
     const hostelRepo = dataSource.getRepository(Hostel);
@@ -434,6 +437,7 @@ describe('Vertical Slice #1 — Auth & Student Profile (e2e)', () => {
         success: true,
         message: 'Student profile retrieved successfully',
         data: {
+          profileScope: ProfileScope.FULL,
           id: fixtures.studentA.id,
           userId: fixtures.studentA.userId,
           residencyStatus: ResidencyStatus.ACTIVE,
@@ -499,12 +503,20 @@ describe('Vertical Slice #1 — Auth & Student Profile (e2e)', () => {
         .expect(400);
       expect(badUuidRes.body.error.code).toBe('VALIDATION_ERROR');
 
-      // Student A accessing own :id -> 200 OK
+      // Student A accessing own :id -> 200 OK (FULL scope)
       const selfRes = await request(app.getHttpServer())
         .get(`/api/v1/students/${fixtures.studentA.id}`)
         .set('Authorization', `Bearer ${studentALogin.accessToken}`)
         .expect(200);
       expect(selfRes.body.data.id).toBe(fixtures.studentA.id);
+      expect(selfRes.body.data.profileScope).toBe(ProfileScope.FULL);
+      expect(selfRes.body.data.personal.dateOfBirth).toBe('2004-05-14');
+      expect(selfRes.body.data.contact.permanentAddress).toBe(
+        'House 12, Synthetic Street 4, Lahore',
+      );
+      expect(selfRes.body.data.contact.presentAddress).toBe(
+        'Zakariya Hostel, NUST H-12, Islamabad',
+      );
 
       // Student A accessing Student B's :id -> 403 FORBIDDEN
       const otherStudentRes = await request(app.getHttpServer())
@@ -520,12 +532,31 @@ describe('Vertical Slice #1 — Auth & Student Profile (e2e)', () => {
         .expect(403);
       expect(randomUuidRes.body.error.code).toBe('FORBIDDEN');
 
-      // Manager Zakariya accessing Student A (Zakariya) -> 200 OK
+      // Manager Zakariya accessing Student A (Zakariya) -> 200 OK (OPERATIONAL scope)
       const mgrOwnHostelRes = await request(app.getHttpServer())
         .get(`/api/v1/students/${fixtures.studentA.id}`)
         .set('Authorization', `Bearer ${mgrZakLogin.accessToken}`)
         .expect(200);
       expect(mgrOwnHostelRes.body.data.id).toBe(fixtures.studentA.id);
+      expect(mgrOwnHostelRes.body.data.profileScope).toBe(
+        ProfileScope.OPERATIONAL,
+      );
+      expect(mgrOwnHostelRes.body.data.personal).toEqual({
+        fullName: 'Ahmed Raza',
+        cmsId: '401001',
+        photoUrl: null,
+        gender: Gender.MALE,
+      });
+      expect(mgrOwnHostelRes.body.data.contact).toEqual({
+        phone: '+92-300-0000001',
+        email: 'ahmed.raza.synthetic@example.edu.pk',
+      });
+      expect(mgrOwnHostelRes.body.data.academic).toBeDefined();
+      expect(mgrOwnHostelRes.body.data.guardian).toEqual({
+        name: 'Tariq Raza',
+        contactNumber: '+92-300-0000002',
+        relationship: 'Father',
+      });
 
       // Manager Zakariya accessing Student B (Hajveri) -> 403 FORBIDDEN
       const mgrOtherHostelRes = await request(app.getHttpServer())
@@ -534,12 +565,22 @@ describe('Vertical Slice #1 — Auth & Student Profile (e2e)', () => {
         .expect(403);
       expect(mgrOtherHostelRes.body.error.code).toBe('FORBIDDEN');
 
-      // System Admin accessing Student A and Student B -> 200 OK
+      // System Admin accessing Student A and Student B -> 200 OK (FULL scope)
       const adminStudentARes = await request(app.getHttpServer())
         .get(`/api/v1/students/${fixtures.studentA.id}`)
         .set('Authorization', `Bearer ${adminLogin.accessToken}`)
         .expect(200);
       expect(adminStudentARes.body.data.id).toBe(fixtures.studentA.id);
+      expect(adminStudentARes.body.data.profileScope).toBe(ProfileScope.FULL);
+      expect(adminStudentARes.body.data.personal.dateOfBirth).toBe(
+        '2004-05-14',
+      );
+      expect(adminStudentARes.body.data.contact.permanentAddress).toBe(
+        'House 12, Synthetic Street 4, Lahore',
+      );
+      expect(adminStudentARes.body.data.contact.presentAddress).toBe(
+        'Zakariya Hostel, NUST H-12, Islamabad',
+      );
 
       const adminStudentBRes = await request(app.getHttpServer())
         .get(`/api/v1/students/${fixtures.studentB.id}`)

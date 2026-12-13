@@ -117,16 +117,32 @@ export class AuthController {
     return typeof token === 'string' && token.length > 0 ? token : undefined;
   }
 
+  private resolveCookieSameSite(): 'lax' | 'strict' | 'none' {
+    const raw = this.configService
+      .get<string>('COOKIE_SAME_SITE', 'lax')
+      .trim()
+      .toLowerCase();
+
+    if (raw === 'lax' || raw === 'strict' || raw === 'none') {
+      return raw;
+    }
+
+    return 'lax';
+  }
+
   private getClearCookieOptions(): CookieOptions {
     const rawPrefix = this.configService.get<string>('API_PREFIX', 'api/v1');
     const normalizedPrefix = rawPrefix.replace(/^\/+|\/+$/g, '');
     const path = normalizedPrefix ? `/${normalizedPrefix}/auth` : '/auth';
+    const sameSite = this.resolveCookieSameSite();
     const secure =
-      this.configService.get<string>('COOKIE_SECURE', 'false') === 'true';
+      sameSite === 'none'
+        ? true
+        : this.configService.get<string>('COOKIE_SECURE', 'false') === 'true';
 
     return {
       httpOnly: true,
-      sameSite: 'lax',
+      sameSite,
       secure,
       path,
     };

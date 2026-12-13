@@ -7,6 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Not, Repository } from 'typeorm';
 import {
   AccountStatus,
+  ProfileScope,
   ResidencyStatus,
   UserRole,
 } from '../common/constants/enums';
@@ -51,7 +52,7 @@ export class StudentsService {
       });
     }
 
-    return this.buildStudentProfileDto(student);
+    return this.buildStudentProfileDto(student, ProfileScope.FULL);
   }
 
   async getMyRoom(
@@ -183,7 +184,7 @@ export class StudentsService {
           });
         }
         const student = await this.findStudentByIdOrThrow(studentId);
-        return this.buildStudentProfileDto(student);
+        return this.buildStudentProfileDto(student, ProfileScope.FULL);
       }
 
       case UserRole.HOSTEL_MANAGER: {
@@ -200,12 +201,12 @@ export class StudentsService {
             code: 'FORBIDDEN',
           });
         }
-        return this.buildStudentProfileDto(student);
+        return this.buildStudentProfileDto(student, ProfileScope.OPERATIONAL);
       }
 
       case UserRole.SYSTEM_ADMIN: {
         const student = await this.findStudentByIdOrThrow(studentId);
-        return this.buildStudentProfileDto(student);
+        return this.buildStudentProfileDto(student, ProfileScope.FULL);
       }
 
       default: {
@@ -219,6 +220,7 @@ export class StudentsService {
 
   private async buildStudentProfileDto(
     student: Student,
+    scope: ProfileScope = ProfileScope.FULL,
   ): Promise<StudentProfileResponseDto> {
     let activeAllocation: RoomAllocation | null = null;
     if (student.residencyStatus !== ResidencyStatus.PENDING_ALLOCATION) {
@@ -228,7 +230,7 @@ export class StudentsService {
       });
     }
 
-    return toStudentProfileResponseDto(student, activeAllocation);
+    return toStudentProfileResponseDto(student, activeAllocation, scope);
   }
 
   private async findStudentByIdOrThrow(studentId: string): Promise<Student> {

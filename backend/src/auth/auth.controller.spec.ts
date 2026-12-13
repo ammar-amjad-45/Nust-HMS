@@ -149,4 +149,58 @@ describe('AuthController', () => {
       data: null,
     });
   });
+
+  it('forces secure=true when COOKIE_SAME_SITE=none even if COOKIE_SECURE=false, and falls back to lax on invalid values', async () => {
+    authService.login.mockResolvedValue({
+      rawRefreshToken: 'raw-refresh',
+      response: { accessToken: 'jwt' },
+    });
+
+    configService.get.mockImplementation(
+      (key: string, defaultValue?: string) => {
+        if (key === 'API_PREFIX') return 'api/v1';
+        if (key === 'COOKIE_SECURE') return 'false';
+        if (key === 'COOKIE_SAME_SITE') return 'NONE';
+        if (key === 'JWT_REFRESH_EXPIRES_DAYS') return '7';
+        return defaultValue;
+      },
+    );
+
+    await controller.login(
+      { identifier: '401001', password: 'Password123!' },
+      res as unknown as Response,
+    );
+
+    expect(res.cookie).toHaveBeenCalledWith('hms_refresh_token', 'raw-refresh', {
+      httpOnly: true,
+      sameSite: 'none',
+      secure: true,
+      path: '/api/v1/auth',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+
+    configService.get.mockImplementation(
+      (key: string, defaultValue?: string) => {
+        if (key === 'API_PREFIX') return 'api/v1';
+        if (key === 'COOKIE_SECURE') return 'false';
+        if (key === 'COOKIE_SAME_SITE') return 'invalid-value';
+        if (key === 'JWT_REFRESH_EXPIRES_DAYS') return '7';
+        return defaultValue;
+      },
+    );
+
+    await controller.login(
+      { identifier: '401001', password: 'Password123!' },
+      res as unknown as Response,
+    );
+
+    expect(res.cookie).toHaveBeenLastCalledWith(
+      'hms_refresh_token',
+      'raw-refresh',
+      expect.objectContaining({
+        sameSite: 'lax',
+        secure: false,
+      }),
+    );
+  });
 });

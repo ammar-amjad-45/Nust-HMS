@@ -80,7 +80,7 @@ async function seed() {
     return user;
   };
 
-  await ensureUser({
+  const adminUser = await ensureUser({
     identifier: 'admin.hms',
     fullName: 'System Administrator',
     phone: '+92-300-0000100',
@@ -315,6 +315,42 @@ async function seed() {
       }),
     );
   }
+
+  // 7. Seed Synthetic NUST H-12 Rectangular Hostel Geofences (idempotent)
+  const ensureGeofence = async (
+    hostelId: string,
+    coordinates: number[][][],
+  ) => {
+    const geoJson = JSON.stringify({ type: 'Polygon', coordinates });
+    await AppDataSource.query(
+      `
+      INSERT INTO "hostel_geofences" ("hostel_id", "boundary", "is_active", "updated_by_user_id")
+      VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON($2), 4326), true, $3)
+      ON CONFLICT ("hostel_id") DO NOTHING;
+      `,
+      [hostelId, geoJson, adminUser.id],
+    );
+  };
+
+  await ensureGeofence(zakariya.id, [
+    [
+      [72.989, 33.6415],
+      [72.991, 33.6415],
+      [72.991, 33.643],
+      [72.989, 33.643],
+      [72.989, 33.6415],
+    ],
+  ]);
+
+  await ensureGeofence(hajveri.id, [
+    [
+      [72.992, 33.6415],
+      [72.994, 33.6415],
+      [72.994, 33.643],
+      [72.992, 33.643],
+      [72.992, 33.6415],
+    ],
+  ]);
 
   console.log('\nSynthetic seed complete! Dev password for all accounts: Password123!');
   console.table([

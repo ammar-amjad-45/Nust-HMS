@@ -1,5 +1,6 @@
 import {
   Gender,
+  ProfileScope,
   ResidencyStatus,
   RoomType,
 } from '../../common/constants/enums';
@@ -10,7 +11,7 @@ export interface StudentPersonalDto {
   fullName: string;
   cmsId: string;
   photoUrl: string | null;
-  dateOfBirth: string | null;
+  dateOfBirth?: string | null;
   gender: Gender;
 }
 
@@ -24,8 +25,8 @@ export interface StudentAcademicDto {
 export interface StudentContactDto {
   phone: string;
   email: string;
-  permanentAddress: string;
-  presentAddress: string;
+  permanentAddress?: string;
+  presentAddress?: string;
 }
 
 export interface StudentGuardianDto {
@@ -53,6 +54,7 @@ export interface StudentHostelDto {
 }
 
 export interface StudentProfileResponseDto {
+  profileScope: ProfileScope;
   id: string;
   userId: string;
   residencyStatus: ResidencyStatus;
@@ -68,6 +70,7 @@ export interface StudentProfileResponseDto {
 export function toStudentProfileResponseDto(
   student: Student,
   activeAllocation: RoomAllocation | null = null,
+  scope: ProfileScope = ProfileScope.FULL,
 ): StudentProfileResponseDto {
   const roomAllocation: StudentRoomAllocationSummaryDto | null =
     activeAllocation &&
@@ -84,29 +87,48 @@ export function toStudentProfileResponseDto(
         }
       : null;
 
+  const personal: StudentPersonalDto =
+    scope === ProfileScope.OPERATIONAL
+      ? {
+          fullName: student.user?.fullName ?? '',
+          cmsId: student.cmsId,
+          photoUrl: student.photoUrl ?? null,
+          gender: student.gender,
+        }
+      : {
+          fullName: student.user?.fullName ?? '',
+          cmsId: student.cmsId,
+          photoUrl: student.photoUrl ?? null,
+          dateOfBirth: student.dateOfBirth ?? null,
+          gender: student.gender,
+        };
+
+  const contact: StudentContactDto =
+    scope === ProfileScope.OPERATIONAL
+      ? {
+          phone: student.phone,
+          email: student.email,
+        }
+      : {
+          phone: student.phone,
+          email: student.email,
+          permanentAddress: student.permanentAddress,
+          presentAddress: student.presentAddress,
+        };
+
   return {
+    profileScope: scope,
     id: student.id,
     userId: student.userId,
     residencyStatus: student.residencyStatus,
-    personal: {
-      fullName: student.user?.fullName ?? '',
-      cmsId: student.cmsId,
-      photoUrl: student.photoUrl ?? null,
-      dateOfBirth: student.dateOfBirth ?? null,
-      gender: student.gender,
-    },
+    personal,
     academic: {
       school: student.school,
       department: student.department,
       degree: student.degree,
       semester: student.semester,
     },
-    contact: {
-      phone: student.phone,
-      email: student.email,
-      permanentAddress: student.permanentAddress,
-      presentAddress: student.presentAddress,
-    },
+    contact,
     guardian: {
       name: student.guardianName,
       contactNumber: student.guardianContact,

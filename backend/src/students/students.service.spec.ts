@@ -1,6 +1,7 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import {
   Gender,
+  ProfileScope,
   ResidencyStatus,
   RoomType,
   StaffTitle,
@@ -126,9 +127,13 @@ describe('StudentsService', () => {
   });
 
   describe('toStudentProfileResponseDto', () => {
-    it('maps Student entity with active RoomAllocation without exposing passwordHash', () => {
+    it('maps Student entity with active RoomAllocation without exposing passwordHash (FULL scope)', () => {
       const dto = toStudentProfileResponseDto(makeStudent(), makeAllocation());
 
+      expect(dto.profileScope).toBe(ProfileScope.FULL);
+      expect(dto.personal.dateOfBirth).toBe('2004-05-14');
+      expect(dto.contact.permanentAddress).toBe('House 12, Lahore');
+      expect(dto.contact.presentAddress).toBe('Zakariya Hostel, NUST');
       expect(dto.hostel.roomAllocation).toEqual({
         allocationId: 'alloc-1',
         floorNumber: 1,
@@ -139,6 +144,32 @@ describe('StudentsService', () => {
         allocatedAt: '2026-09-05T08:00:00.000Z',
       });
       expect(JSON.stringify(dto)).not.toContain('passwordHash');
+    });
+
+    it('projects OPERATIONAL scope without dateOfBirth, permanentAddress, or presentAddress', () => {
+      const dto = toStudentProfileResponseDto(
+        makeStudent(),
+        makeAllocation(),
+        ProfileScope.OPERATIONAL,
+      );
+
+      expect(dto.profileScope).toBe(ProfileScope.OPERATIONAL);
+      expect(dto.personal).toEqual({
+        fullName: 'Ahmed Raza',
+        cmsId: '401001',
+        photoUrl: null,
+        gender: Gender.MALE,
+      });
+      expect('dateOfBirth' in dto.personal).toBe(false);
+      expect(dto.contact).toEqual({
+        phone: '+92-300-0000001',
+        email: 'ahmed.raza@example.edu.pk',
+      });
+      expect('permanentAddress' in dto.contact).toBe(false);
+      expect('presentAddress' in dto.contact).toBe(false);
+      expect(dto.academic).toBeDefined();
+      expect(dto.guardian).toBeDefined();
+      expect(dto.hostel.roomAllocation?.roomNumber).toBe('101');
     });
 
     it('keeps roomAllocation null when PENDING_ALLOCATION or hostel unassigned', () => {
@@ -253,10 +284,12 @@ describe('StudentsService', () => {
   });
 
   describe('getStudentById', () => {
-    it('allows STUDENT to access own studentId', async () => {
+    it('allows STUDENT to access own studentId with FULL scope', async () => {
       studentRepo.findOne.mockResolvedValue(makeStudent());
       const dto = await service.getStudentById(studentAId, makeActor());
       expect(dto.id).toBe(studentAId);
+      expect(dto.profileScope).toBe(ProfileScope.FULL);
+      expect(dto.personal.dateOfBirth).toBe('2004-05-14');
     });
 
     it('immediately throws FORBIDDEN for STUDENT accessing another studentId without querying DB', async () => {
@@ -284,6 +317,10 @@ describe('StudentsService', () => {
       studentRepo.findOne.mockResolvedValueOnce(makeStudent());
       const ownHostelDto = await service.getStudentById(studentAId, manager);
       expect(ownHostelDto.id).toBe(studentAId);
+      expect(ownHostelDto.profileScope).toBe(ProfileScope.OPERATIONAL);
+      expect('dateOfBirth' in ownHostelDto.personal).toBe(false);
+      expect('permanentAddress' in ownHostelDto.contact).toBe(false);
+      expect('presentAddress' in ownHostelDto.contact).toBe(false);
 
       studentRepo.findOne.mockResolvedValueOnce(
         makeStudent({ id: studentBId, hostelId: hostelIdHaj }),
@@ -324,6 +361,8 @@ describe('StudentsService', () => {
       );
       const dto = await service.getStudentById(studentBId, admin);
       expect(dto.id).toBe(studentBId);
+      expect(dto.profileScope).toBe(ProfileScope.FULL);
+      expect(dto.personal.dateOfBirth).toBe('2004-05-14');
 
       studentRepo.findOne.mockResolvedValueOnce(null);
       await expect(

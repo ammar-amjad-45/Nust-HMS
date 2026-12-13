@@ -23,6 +23,7 @@ import {
 } from '../src/common/constants/enums';
 import { InitAuthAndStudents1765584000000 } from '../src/database/migrations/1765584000000-InitAuthAndStudents';
 import { AddHostelStructureAllocationsAndAudit1765670400000 } from '../src/database/migrations/1765670400000-AddHostelStructureAllocationsAndAudit';
+import { AddSystemConfigGeofencesAndAttendance1765756800000 } from '../src/database/migrations/1765756800000-AddSystemConfigGeofencesAndAttendance';
 import { Hostel } from '../src/hostels/entities/hostel.entity';
 import { Bed } from '../src/rooms/entities/bed.entity';
 import { Floor } from '../src/rooms/entities/floor.entity';
@@ -69,6 +70,7 @@ describe('Phase 3B — Hostels, Rooms, Allocations & Audit (e2e)', () => {
       migrations: [
         InitAuthAndStudents1765584000000,
         AddHostelStructureAllocationsAndAudit1765670400000,
+        AddSystemConfigGeofencesAndAttendance1765756800000,
       ],
       synchronize: false,
     });
@@ -100,7 +102,7 @@ describe('Phase 3B — Hostels, Rooms, Allocations & Audit (e2e)', () => {
     }
 
     await dataSource.query(
-      'TRUNCATE TABLE "audit_logs", "room_allocations", "beds", "rooms", "floors", "refresh_tokens", "students", "users", "hostels" RESTART IDENTITY CASCADE;',
+      'TRUNCATE TABLE "attendance_corrections", "attendance_attempts", "attendance_records", "hostel_geofences", "audit_logs", "room_allocations", "beds", "rooms", "floors", "refresh_tokens", "students", "users", "hostels" RESTART IDENTITY CASCADE;',
     );
 
     const hostelRepo = dataSource.getRepository(Hostel);
