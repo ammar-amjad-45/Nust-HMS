@@ -37,3 +37,8 @@ Copy-Item backend\.env.example backend\.env
 .\database\scripts\db.ps1 verify
 ```
 On macOS / Linux / Git Bash, run `./database/scripts/db.sh {up|migrate|seed|e2e|verify|reset|backup}`.
+
+> **Docker vs. Local `psql` Fallback:** `db.ps1` and `db.sh` expect the Docker `db` container from root `docker-compose.yml` (`docker compose up -d --wait db`). If you run local PostgreSQL 18 + PostGIS directly without Docker, run migrations/seeds with `npm run migration:run` and `npm run seed:dev` inside `backend/`, and run the SQL verification suite directly with local `psql`:
+> ```powershell
+> psql -v ON_ERROR_STOP=1 -U postgres -d nust_hms_test -f database\tests\001_schema_and_constraint_verification.sql
+> ```
