@@ -109,6 +109,50 @@ describe('AdminPortalService', () => {
     expect(res.data?.[0].id).toBe('CMP-001');
   });
 
+  it('excludes confidential complaints from the Ordinary tab even when Admin has confidential access', async () => {
+    vi.spyOn(auth, 'hasConfidentialAccess').mockReturnValue(true);
+
+    const promise = service.getComplaintsAndMaintenance('ordinary');
+    const req = httpMock.expectOne((r) => r.url.includes('complaints'));
+    req.flush({
+      success: true,
+      message: 'ok',
+      data: [
+        {
+          id: 'CMP-ORD',
+          referenceCode: 'CM-2026-0001',
+          student: { id: 's1', cmsId: '401001', fullName: 'Student A' },
+          hostel: { id: 'h1', name: 'Zakariya Hostel', code: 'ZAK' },
+          category: 'CLEANLINESS',
+          isConfidentialAgainstManager: false,
+          subject: 'Washroom issue',
+          description: 'Needs cleaning.',
+          status: 'SUBMITTED',
+          createdAt: '2026-12-16T00:00:00Z',
+          updatedAt: '2026-12-16T00:00:00Z',
+        },
+        {
+          id: 'CMP-GRIEV',
+          referenceCode: 'CM-2026-0002',
+          student: { id: 's2', cmsId: '401002', fullName: 'Student B' },
+          hostel: { id: 'h1', name: 'Zakariya Hostel', code: 'ZAK' },
+          category: 'ADMIN_GRIEVANCE',
+          isConfidentialAgainstManager: true,
+          subject: 'Manager conduct',
+          description: 'Confidential grievance.',
+          status: 'SUBMITTED',
+          createdAt: '2026-12-16T00:05:00Z',
+          updatedAt: '2026-12-16T00:05:00Z',
+        },
+      ],
+    });
+
+    const res = await promise;
+    expect(res.ok).toBe(true);
+    expect(res.data?.length).toBe(1);
+    expect(res.data?.[0].id).toBe('CMP-ORD');
+  });
+
   it('defensively strips confidential audit entries when unauthorized', async () => {
     vi.spyOn(auth, 'hasConfidentialAccess').mockReturnValue(false);
 
@@ -165,5 +209,62 @@ describe('AdminPortalService', () => {
     const res = await service.setConfidentialComplaintPermission('other-admin', true);
     expect(res.ok).toBe(false);
     expect(res.error).toContain('appropriately authorized');
+  });
+
+  it('sends only whitelisted Contract 02 fields on saveHostel and Contract 07 fields on PATCH announcements', async () => {
+    vi.spyOn(auth, 'isAuthenticated').mockReturnValue(true);
+
+    const hostelPromise = service.saveHostel({
+      id: 'h-1',
+      code: 'zak',
+      name: 'Zakariya Hostel',
+      gender: 'Boys',
+      floors: 3,
+      roomsPerFloor: 10,
+      bedsPerRoom: 2,
+    });
+    const hostelReq = httpMock.expectOne((r) => r.url.includes('hostels/h-1'));
+    expect(hostelReq.request.method).toBe('PATCH');
+    expect(hostelReq.request.body).toEqual({
+      name: 'Zakariya Hostel',
+      code: 'ZAK',
+      genderType: 'MALE',
+    });
+    hostelReq.flush({
+      success: true,
+      message: 'OK',
+      data: { id: 'h-1', name: 'Zakariya Hostel', code: 'ZAK', genderType: 'MALE', isActive: true },
+    });
+    const hostelRes = await hostelPromise;
+    expect(hostelRes.ok).toBe(true);
+    expect(hostelRes.data?.gender).toBe('Boys');
+
+    const annPromise = service.saveAnnouncement({
+      id: 'a-1',
+      title: 'Water Maintenance',
+      body: 'Scheduled shutoff at 2 PM.',
+      scope: 'university',
+      hostelId: null,
+      important: true,
+      publishAt: '2026-12-16',
+    });
+    const annReq = httpMock.expectOne((r) => r.url.includes('announcements/a-1'));
+    expect(annReq.request.method).toBe('PATCH');
+    expect('scope' in annReq.request.body).toBe(false);
+    expect('hostelId' in annReq.request.body).toBe(false);
+    annReq.flush({
+      success: true,
+      message: 'OK',
+      data: {
+        id: 'a-1',
+        title: 'Water Maintenance',
+        body: 'Scheduled shutoff at 2 PM.',
+        scope: 'UNIVERSITY_WIDE',
+        priority: 'IMPORTANT',
+        isActive: true,
+        publishedAt: '2026-12-16T10:00:00Z',
+      },
+    });
+    expect((await annPromise).ok).toBe(true);
   });
 });

@@ -141,6 +141,7 @@ const REG_NO_PATTERN = /^[A-Za-z0-9-\s]{3,15}$/;
               <option value="Motorcycle">Motorcycle</option>
               <option value="Car">Car</option>
               <option value="Bicycle">Bicycle</option>
+              <option value="Other">Other</option>
             </select>
           </app-form-field>
 

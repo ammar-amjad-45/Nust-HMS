@@ -24,11 +24,32 @@ interface Contract07NotificationDto {
   readonly id: string;
   readonly type?: string;
   readonly title: string;
-  readonly body: string;
+  readonly message?: string;
+  readonly body?: string;
+  readonly referenceType?: string | null;
+  readonly referenceId?: string | null;
   readonly isRead?: boolean;
   readonly read?: boolean;
   readonly link?: string | null;
   readonly createdAt: string;
+}
+
+function resolveNotificationLink(dto: Contract07NotificationDto): string | undefined {
+  if (dto.link) {
+    return dto.link;
+  }
+  const ref = `${dto.referenceType ?? ''} ${dto.type ?? ''}`.toUpperCase();
+  if (ref.includes('LEAVE')) return '/student/leave';
+  if (ref.includes('MESS')) return '/student/mess';
+  if (ref.includes('ATTENDANCE')) return '/student/attendance';
+  if (ref.includes('MAINTENANCE')) return '/student/maintenance';
+  if (ref.includes('VISITOR')) return '/student/visitors';
+  if (ref.includes('VEHICLE')) return '/student/vehicles';
+  if (ref.includes('COMPLAINT')) return '/student/complaints';
+  if (ref.includes('FREEZE')) return '/student/freeze';
+  if (ref.includes('CLEARANCE')) return '/student/clearance';
+  if (ref.includes('ANNOUNCEMENT')) return '/student/alerts';
+  return undefined;
 }
 
 interface Contract07NotificationsMeData {
@@ -82,11 +103,11 @@ export class NotificationService {
             const mapped: NotificationItem[] = rawList.map((n: Contract07NotificationDto) => ({
               id: n.id,
               title: n.title,
-              body: n.body,
+              body: n.message ?? n.body ?? '',
               createdAt: n.createdAt,
               read: n.isRead ?? n.read ?? false,
               category: n.type,
-              link: n.link ?? undefined,
+              link: resolveNotificationLink(n),
             }));
             mapped.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
             this.itemsSignal.set(mapped);

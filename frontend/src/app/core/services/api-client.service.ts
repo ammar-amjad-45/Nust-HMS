@@ -1,10 +1,20 @@
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
-import { ApiResponse } from '../models/api.models';
+import { Observable, map } from 'rxjs';
+import { ApiResponse, normalizePaginationMeta } from '../models/api.models';
 
 export type QueryParams = Record<string, string | number | boolean | null | undefined>;
 export type RequestHeaders = Record<string, string>;
+
+function withNormalizedMeta<T>(res: ApiResponse<T>): ApiResponse<T> {
+  if (!res || typeof res !== 'object' || !res.meta) {
+    return res;
+  }
+  return {
+    ...res,
+    meta: normalizePaginationMeta(res.meta),
+  };
+}
 
 /**
  * Centralized typed HTTP client for the NUST HMS backend (`/api/v1`).
@@ -19,10 +29,12 @@ export class ApiClientService {
     params?: QueryParams,
     headers?: RequestHeaders,
   ): Observable<ApiResponse<T>> {
-    return this.http.get<ApiResponse<T>>(endpoint, {
-      params: this.buildParams(params),
-      headers: this.buildHeaders(headers),
-    });
+    return this.http
+      .get<ApiResponse<T>>(endpoint, {
+        params: this.buildParams(params),
+        headers: this.buildHeaders(headers),
+      })
+      .pipe(map(withNormalizedMeta));
   }
 
   getBlob(
@@ -42,9 +54,11 @@ export class ApiClientService {
     body: B,
     headers?: RequestHeaders,
   ): Observable<ApiResponse<T>> {
-    return this.http.post<ApiResponse<T>>(endpoint, body, {
-      headers: this.buildHeaders(headers),
-    });
+    return this.http
+      .post<ApiResponse<T>>(endpoint, body, {
+        headers: this.buildHeaders(headers),
+      })
+      .pipe(map(withNormalizedMeta));
   }
 
   put<T, B = unknown>(
@@ -52,9 +66,11 @@ export class ApiClientService {
     body: B,
     headers?: RequestHeaders,
   ): Observable<ApiResponse<T>> {
-    return this.http.put<ApiResponse<T>>(endpoint, body, {
-      headers: this.buildHeaders(headers),
-    });
+    return this.http
+      .put<ApiResponse<T>>(endpoint, body, {
+        headers: this.buildHeaders(headers),
+      })
+      .pipe(map(withNormalizedMeta));
   }
 
   patch<T, B = unknown>(
@@ -62,15 +78,19 @@ export class ApiClientService {
     body: B,
     headers?: RequestHeaders,
   ): Observable<ApiResponse<T>> {
-    return this.http.patch<ApiResponse<T>>(endpoint, body, {
-      headers: this.buildHeaders(headers),
-    });
+    return this.http
+      .patch<ApiResponse<T>>(endpoint, body, {
+        headers: this.buildHeaders(headers),
+      })
+      .pipe(map(withNormalizedMeta));
   }
 
   delete<T>(endpoint: string, headers?: RequestHeaders): Observable<ApiResponse<T>> {
-    return this.http.delete<ApiResponse<T>>(endpoint, {
-      headers: this.buildHeaders(headers),
-    });
+    return this.http
+      .delete<ApiResponse<T>>(endpoint, {
+        headers: this.buildHeaders(headers),
+      })
+      .pipe(map(withNormalizedMeta));
   }
 
   private buildParams(params?: QueryParams): HttpParams {

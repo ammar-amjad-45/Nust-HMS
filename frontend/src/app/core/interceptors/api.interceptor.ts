@@ -3,10 +3,45 @@ import { inject } from '@angular/core';
 import { catchError, throwError } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AuthService } from '../auth/auth.service';
-import { ApiErrorResponse } from '../models/api.models';
+import { ApiErrorDetails, ApiErrorResponse, ApiValidationDetail } from '../models/api.models';
 import { DevPreviewService } from '../services/dev-preview.service';
 
 const ABSOLUTE_URL_PATTERN = /^https?:\/\//i;
+
+function normalizeErrorDetails(rawError: ApiErrorDetails | undefined): {
+  readonly normalizedError?: ApiErrorDetails;
+  readonly detailSummary: string | null;
+} {
+  if (!rawError || typeof rawError !== 'object') {
+    return { normalizedError: undefined, detailSummary: null };
+  }
+
+  const rawDetails = Array.isArray(rawError.details)
+    ? rawError.details.filter(
+        (item): item is ApiValidationDetail =>
+          Boolean(item) && typeof item === 'object' && typeof item.message === 'string',
+      )
+    : [];
+
+  const fieldErrors: Record<string, string> = { ...(rawError.fieldErrors ?? {}) };
+  for (const detail of rawDetails) {
+    if (detail.field && !fieldErrors[detail.field]) {
+      fieldErrors[detail.field] = detail.message;
+    }
+  }
+
+  const detailSummary =
+    rawDetails.length > 0 ? rawDetails.map((d) => d.message).join(' ') : null;
+
+  return {
+    normalizedError: {
+      ...rawError,
+      details: rawDetails.length > 0 ? rawDetails : rawError.details,
+      fieldErrors: Object.keys(fieldErrors).length > 0 ? fieldErrors : rawError.fieldErrors,
+    },
+    detailSummary,
+  };
+}
 
 /**
  * Normalizes API request URLs against the centralized `/api/v1` base prefix,
@@ -47,15 +82,22 @@ export const apiInterceptor: HttpInterceptorFn = (req, next) => {
     catchError((err: unknown) => {
       if (err instanceof HttpErrorResponse) {
         const body = err.error as Partial<ApiErrorResponse> | null;
+        const { normalizedError, detailSummary } = normalizeErrorDetails(body?.error);
+        const baseMessage =
+          typeof body?.message === 'string' && body.message.trim().length > 0
+            ? body.message
+            : err.status === 0
+              ? 'Unable to reach the NUST HMS server. Check your connection and try again.'
+              : 'The request could not be completed.';
+        const fullMessage =
+          detailSummary && !baseMessage.includes(detailSummary)
+            ? `${baseMessage}: ${detailSummary}`
+            : baseMessage;
+
         const normalized: ApiErrorResponse = {
           success: false,
-          message:
-            typeof body?.message === 'string' && body.message.trim().length > 0
-              ? body.message
-              : err.status === 0
-                ? 'Unable to reach the NUST HMS server. Check your connection and try again.'
-                : 'The request could not be completed.',
-          error: body?.error,
+          message: fullMessage,
+          error: normalizedError,
           statusCode: err.status,
         };
         return throwError(() => normalized);

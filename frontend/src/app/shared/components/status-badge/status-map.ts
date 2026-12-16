@@ -16,6 +16,7 @@ const STATUS_GROUPS: Readonly<Record<StatusTone, readonly string[]>> = {
     'Paid',
     'Present',
     'Verified',
+    'Configured',
     'Manually Verified',
     'Resolved',
     'Completed',
@@ -74,6 +75,7 @@ const STATUS_GROUPS: Readonly<Record<StatusTone, readonly string[]>> = {
     'Not started',
     'Registered',
     'Not assigned',
+    'Not set',
     'Withdrawn',
   ],
 };

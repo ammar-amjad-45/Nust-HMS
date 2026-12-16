@@ -3,13 +3,32 @@ import { catchError, firstValueFrom, map, of } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
 import {
   Contract01StudentProfileDto,
+  mapAnnouncementDtoToStudent,
+  mapAttendanceRecordToStudentNight,
   mapAttendanceStatus,
   mapContract01ProfileToUi,
-  mapInvoiceStatus,
-  parsePkrAmount,
+  mapMessFeedbackDtoToRecord,
+  mapMessInvoiceDtoToStudentInvoice,
+  mapMessInvoicesToStudentOverview,
+  mapMessMenuDtoToOverview,
+  mapStudentRoomDtoToUi,
+  toContractComplaintCategory,
+  toContractMaintenanceCategory,
   toContractPaymentChannel,
+  toContractVehicleType,
   toPktIsoTimestamp,
 } from '../mappers/contract-mappers';
+import {
+  mapClearanceDtoToStudentRecord,
+  mapComplaintDtoToStudentRecord,
+  mapFreezeDtoToStudentRecord,
+  mapLeaveDtoToStudentRecord,
+  mapMaintenanceDtoToStudentRecord,
+  mapRequestListByType,
+  mapStudentDashboardDto,
+  mapVehicleDtoToStudentRecord,
+  mapVisitorDtoToStudentRecord,
+} from '../mappers/portal-response-mappers';
 import { ApiErrorResponse } from '../models/api.models';
 import {
   CreateClearanceRequestPayload,
@@ -92,13 +111,21 @@ export class StudentPortalService {
   }
 
   // Contract 08: GET /api/v1/dashboard/student
-  getDashboardOverview(): Promise<StudentServiceResult<StudentDashboardOverview>> {
-    return this.runGet<StudentDashboardOverview>('dashboard/student');
+  async getDashboardOverview(): Promise<StudentServiceResult<StudentDashboardOverview>> {
+    const res = await this.runGet<Record<string, unknown>>('dashboard/student');
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<StudentDashboardOverview>;
+    }
+    return { ...res, data: mapStudentDashboardDto(res.data) };
   }
 
   // Contract 02: GET /api/v1/students/me/room
-  getMyRoom(): Promise<StudentServiceResult<StudentRoomDetails>> {
-    return this.runGet<StudentRoomDetails>('students/me/room');
+  async getMyRoom(): Promise<StudentServiceResult<StudentRoomDetails>> {
+    const res = await this.runGet<Record<string, unknown>>('students/me/room');
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<StudentRoomDetails>;
+    }
+    return { ...res, data: mapStudentRoomDtoToUi(res.data) };
   }
 
   // [Pending Contract 09] Student profile correction requests are reserved for Contract 09.
@@ -205,17 +232,24 @@ export class StudentPortalService {
   }
 
   // Contract 03: POST /api/v1/attendance/gps
-  submitAttendanceGps(
+  async submitAttendanceGps(
     payload: SubmitAttendanceGpsPayload,
   ): Promise<StudentServiceResult<StudentNightAttendance>> {
-    return this.runPost<
-      StudentNightAttendance,
+    const res = await this.runPost<
+      Record<string, unknown>,
       { latitude: number; longitude: number; accuracyMeters: number }
     >('attendance/gps', {
       latitude: payload.latitude,
       longitude: payload.longitude,
       accuracyMeters: payload.accuracyMeters,
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<StudentNightAttendance>;
+    }
+    return {
+      ...res,
+      data: mapAttendanceRecordToStudentNight(res.data, payload.attemptNumber),
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -228,46 +262,7 @@ export class StudentPortalService {
     if (!res.ok || !res.data) {
       return res as unknown as StudentServiceResult<MessBillingOverview>;
     }
-    const raw = res.data;
-    if ('currentInvoice' in raw && 'invoiceHistory' in raw) {
-      return res as unknown as StudentServiceResult<MessBillingOverview>;
-    }
-    const rawInvoices = Array.isArray(raw['invoices'])
-      ? (raw['invoices'] as Record<string, unknown>[])
-      : [];
-    const mappedInvoices: MessInvoice[] = rawInvoices.map((inv) => ({
-      id: String(inv['id'] ?? inv['invoiceId'] ?? ''),
-      period: String(inv['billingMonth'] ?? inv['period'] ?? ''),
-      billingPeriodLabel: String(inv['billingMonth'] ?? inv['period'] ?? ''),
-      status: mapInvoiceStatus(String(inv['status'] ?? '')),
-      issuedOn: String(inv['issueDate'] ?? inv['issuedOn'] ?? ''),
-      dueOn: String(inv['dueDate'] ?? inv['dueOn'] ?? ''),
-      oneBillReference: String(inv['oneBillReference'] ?? ''),
-      baseMessChargesPkr: parsePkrAmount(inv['baseAmountPkr'] as string | number),
-      dailyRatePkr: parsePkrAmount(inv['dailyRateSnapshot'] as string | number),
-      billedDays: Number(inv['billedDays'] ?? 30),
-      approvedMessOffDays: Number(inv['approvedMessOffDays'] ?? 0),
-      messOffDeductionPkr: parsePkrAmount(inv['messOffDeductionPkr'] as string | number),
-      fines: [],
-      totalPayablePkr: parsePkrAmount(inv['totalPayablePkr'] as string | number),
-      payment: inv['submittedReference']
-        ? {
-            channel:
-              String(inv['paymentChannel'] ?? '').toUpperCase() === 'ONE_BILL'
-                ? '1BILL'
-                : 'Bank deposit',
-            transactionReference: String(inv['submittedReference']),
-            paidOn: String(inv['paidAt'] ?? ''),
-            amountPkr: parsePkrAmount(inv['totalPayablePkr'] as string | number),
-          }
-        : null,
-    }));
-    const overview: MessBillingOverview = {
-      currentInvoice: mappedInvoices[0] ?? null,
-      invoiceHistory: mappedInvoices,
-      maxMessOffDaysPerMonth: 12,
-    };
-    return { ...res, data: overview };
+    return { ...res, data: mapMessInvoicesToStudentOverview(res.data) };
   }
 
   // Contract 05: GET /api/v1/mess/invoices/:id/challan-pdf (Blob download)
@@ -289,11 +284,11 @@ export class StudentPortalService {
   }
 
   // Contract 05: POST /api/v1/mess/invoices/:id/mark-pending-verification
-  submitPaymentReference(
+  async submitPaymentReference(
     payload: SubmitPaymentReferencePayload,
   ): Promise<StudentServiceResult<MessInvoice>> {
-    return this.runPost<
-      MessInvoice,
+    const res = await this.runPost<
+      Record<string, unknown>,
       {
         paymentChannel: 'ASKARI_BANK' | 'ONE_BILL' | 'OTHER_BANK';
         submittedReference: string;
@@ -305,19 +300,37 @@ export class StudentPortalService {
       submittedReference: payload.transactionReference.trim(),
       paidAt: payload.paidOn ? toPktIsoTimestamp(payload.paidOn, '12:00:00') : undefined,
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<MessInvoice>;
+    }
+    return { ...res, data: mapMessInvoiceDtoToStudentInvoice(res.data) };
   }
 
-  // Contract 05: GET /api/v1/mess/menu
-  getMessMenu(): Promise<StudentServiceResult<MessMenuOverview>> {
-    return this.runGet<MessMenuOverview>('mess/menu');
+  // Contract 05: GET /api/v1/mess/menu + GET /api/v1/mess/feedback/me
+  async getMessMenu(): Promise<StudentServiceResult<MessMenuOverview>> {
+    if (this.isPreviewModeOnly()) {
+      return this.previewBlocked<MessMenuOverview>();
+    }
+    const [menuRes, feedbackRes] = await Promise.all([
+      this.runGet<Record<string, unknown>>('mess/menu'),
+      this.runGet<readonly Record<string, unknown>[]>('mess/feedback/me'),
+    ]);
+    if (!menuRes.ok || !menuRes.data) {
+      return menuRes as unknown as StudentServiceResult<MessMenuOverview>;
+    }
+    const feedbackList = feedbackRes.ok && Array.isArray(feedbackRes.data) ? feedbackRes.data : [];
+    return {
+      ...menuRes,
+      data: mapMessMenuDtoToOverview(menuRes.data, feedbackList),
+    };
   }
 
   // Contract 05: POST /api/v1/mess/feedback
-  submitMealFeedback(
+  async submitMealFeedback(
     payload: CreateMealFeedbackPayload,
   ): Promise<StudentServiceResult<MealFeedbackRecord>> {
-    return this.runPost<
-      MealFeedbackRecord,
+    const res = await this.runPost<
+      Record<string, unknown>,
       {
         mealDate: string;
         mealType: string;
@@ -332,6 +345,10 @@ export class StudentPortalService {
       rating: payload.rating,
       comment: (payload.comment ?? '').trim(),
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<MealFeedbackRecord>;
+    }
+    return { ...res, data: mapMessFeedbackDtoToRecord(res.data) };
   }
 
   // -------------------------------------------------------------------------
@@ -339,16 +356,25 @@ export class StudentPortalService {
   // -------------------------------------------------------------------------
 
   // Contract 07: GET /api/v1/announcements
-  getAnnouncements(): Promise<StudentServiceResult<readonly StudentAnnouncement[]>> {
-    return this.runGet<readonly StudentAnnouncement[]>('announcements');
+  async getAnnouncements(): Promise<StudentServiceResult<readonly StudentAnnouncement[]>> {
+    const res = await this.runGet<readonly Record<string, unknown>[]>('announcements');
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<readonly StudentAnnouncement[]>;
+    }
+    return { ...res, data: res.data.map(mapAnnouncementDtoToStudent) };
   }
 
-  // Note: Contract 07 tracks read state on `/notifications/:id/read`; announcements have no per-announcement read endpoint.
-  markAnnouncementRead(announcementId: string): Promise<StudentServiceResult<null>> {
-    return this.runPatch<null, Record<string, never>>(
-      `notifications/${encodeURIComponent(announcementId)}/read`,
-      {},
-    );
+  // Contract 07 tracks read state only on `/notifications/:id/read`; announcements have no per-announcement read endpoint.
+  markAnnouncementRead(_announcementId: string): Promise<StudentServiceResult<null>> {
+    if (this.isPreviewModeOnly()) {
+      return Promise.resolve(this.previewBlocked<null>());
+    }
+    return Promise.resolve({
+      ok: true,
+      data: null,
+      error: null,
+      isPreviewUnavailable: false,
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -374,13 +400,24 @@ export class StudentPortalService {
       return { ok: true, data: [], error: null, isPreviewUnavailable: false };
     }
     if (type && endpointMap[type]) {
-      return this.runGet<readonly StudentRequestRecord[]>(endpointMap[type]!);
+      const res = await this.runGet<readonly Record<string, unknown>[]>(endpointMap[type]!);
+      if (!res.ok || !res.data) {
+        return res as unknown as StudentServiceResult<readonly StudentRequestRecord[]>;
+      }
+      return { ...res, data: mapRequestListByType(type, res.data) };
     }
     if (this.isPreviewModeOnly()) {
       return this.previewBlocked<readonly StudentRequestRecord[]>();
     }
+    const entries = Object.entries(endpointMap) as [StudentRequestType, string][];
     const results = await Promise.all(
-      Object.values(endpointMap).map((ep) => this.runGet<readonly StudentRequestRecord[]>(ep!)),
+      entries.map(async ([reqType, ep]) => {
+        const res = await this.runGet<readonly Record<string, unknown>[]>(ep);
+        if (!res.ok || !Array.isArray(res.data)) {
+          return res as unknown as StudentServiceResult<readonly StudentRequestRecord[]>;
+        }
+        return { ...res, data: mapRequestListByType(reqType, res.data) };
+      }),
     );
     const combined = results.flatMap((r) => (r.ok && Array.isArray(r.data) ? r.data : []));
     const firstError = results.find((r) => !r.ok && !r.isPreviewUnavailable)?.error ?? null;
@@ -391,71 +428,89 @@ export class StudentPortalService {
   }
 
   // Contract 04: POST /api/v1/leaves
-  submitLeaveRequest(
+  async submitLeaveRequest(
     payload: CreateLeaveRequestPayload,
   ): Promise<StudentServiceResult<StudentRequestRecord>> {
-    return this.runPost<
-      StudentRequestRecord,
+    const res = await this.runPost<
+      Record<string, unknown>,
       {
         departureAt: string;
         expectedReturnAt: string;
         destination: string;
         reason: string;
-        supportingDocumentUrl: string | null;
+        supportingDocumentUrl?: string;
       }
     >('leaves', {
       departureAt: toPktIsoTimestamp(payload.departureDate, '10:00:00'),
       expectedReturnAt: toPktIsoTimestamp(payload.returnDate, '18:00:00'),
       destination: payload.destination.trim(),
       reason: payload.reason.trim(),
-      supportingDocumentUrl: null,
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<StudentRequestRecord>;
+    }
+    return { ...res, data: mapLeaveDtoToStudentRecord(res.data) };
   }
 
   // Contract 04: POST /api/v1/leaves/:id/cancel
-  cancelLeaveRequest(
+  async cancelLeaveRequest(
     payload: LeaveCancellationPayload,
   ): Promise<StudentServiceResult<StudentRequestRecord>> {
-    return this.runPost<StudentRequestRecord, { reason: string }>(
+    const res = await this.runPost<Record<string, unknown>, { reason: string }>(
       `leaves/${encodeURIComponent(payload.requestId)}/cancel`,
       { reason: payload.reason.trim() },
     );
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<StudentRequestRecord>;
+    }
+    return { ...res, data: mapLeaveDtoToStudentRecord(res.data) };
   }
 
   // Contract 04: POST /api/v1/leaves/:id/extensions
-  requestLeaveExtension(
+  async requestLeaveExtension(
     payload: LeaveExtensionPayload,
   ): Promise<StudentServiceResult<StudentRequestRecord>> {
-    return this.runPost<StudentRequestRecord, { requestedReturnAt: string; reason: string }>(
-      `leaves/${encodeURIComponent(payload.requestId)}/extensions`,
-      {
-        requestedReturnAt: toPktIsoTimestamp(payload.newReturnDate, '18:00:00'),
-        reason: payload.reason.trim(),
-      },
-    );
+    const res = await this.runPost<
+      Record<string, unknown>,
+      { requestedReturnAt: string; reason: string }
+    >(`leaves/${encodeURIComponent(payload.requestId)}/extensions`, {
+      requestedReturnAt: toPktIsoTimestamp(payload.newReturnDate, '18:00:00'),
+      reason: payload.reason.trim(),
+    });
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<StudentRequestRecord>;
+    }
+    return { ...res, data: mapLeaveDtoToStudentRecord(res.data) };
   }
 
   // Contract 06: POST /api/v1/visitors (Decision P1: includes visitorCnic, visitorPhone, expectedArrivalTime)
-  submitVisitorRequest(
+  async submitVisitorRequest(
     payload: CreateVisitorRequestPayload,
   ): Promise<StudentServiceResult<StudentRequestRecord>> {
-    return this.runPost<StudentRequestRecord, CreateVisitorRequestPayload>('visitors', {
-      visitorName: payload.visitorName.trim(),
-      visitorCnic: payload.visitorCnic.trim(),
-      visitorPhone: payload.visitorPhone.trim(),
-      relationship: payload.relationship.trim(),
-      visitDate: payload.visitDate,
-      expectedArrivalTime: payload.expectedArrivalTime,
-      purpose: payload.purpose.trim(),
-    });
+    const res = await this.runPost<Record<string, unknown>, CreateVisitorRequestPayload>(
+      'visitors',
+      {
+        visitorName: payload.visitorName.trim(),
+        visitorCnic: payload.visitorCnic.trim(),
+        visitorPhone: payload.visitorPhone.trim(),
+        relationship: payload.relationship.trim(),
+        visitDate: payload.visitDate,
+        expectedArrivalTime: payload.expectedArrivalTime,
+        purpose: payload.purpose.trim(),
+      },
+    );
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<StudentRequestRecord>;
+    }
+    return { ...res, data: mapVisitorDtoToStudentRecord(res.data) };
   }
 
   // Contract 06: POST /api/v1/vehicles
-  submitVehicleRequest(
+  async submitVehicleRequest(
     payload: CreateVehicleRequestPayload,
   ): Promise<StudentServiceResult<StudentRequestRecord>> {
-    return this.runPost<
-      StudentRequestRecord,
+    const res = await this.runPost<
+      Record<string, unknown>,
       {
         registrationNumber: string;
         vehicleType: string;
@@ -470,7 +525,7 @@ export class StudentPortalService {
       }
     >('vehicles', {
       registrationNumber: payload.registrationNumber.trim().toUpperCase(),
-      vehicleType: payload.vehicleType.toUpperCase(),
+      vehicleType: toContractVehicleType(payload.vehicleType),
       makeModel: payload.makeAndModel.trim(),
       colour: payload.colour.trim(),
       ownershipInfo: payload.ownershipInfo.trim(),
@@ -480,14 +535,18 @@ export class StudentPortalService {
       parkingReason: payload.supportingInfo?.trim() || undefined,
       documentUrls: [],
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<StudentRequestRecord>;
+    }
+    return { ...res, data: mapVehicleDtoToStudentRecord(res.data) };
   }
 
   // Contract 06: POST /api/v1/maintenance
-  submitMaintenanceRequest(
+  async submitMaintenanceRequest(
     payload: CreateMaintenanceRequestPayload,
   ): Promise<StudentServiceResult<StudentRequestRecord>> {
-    return this.runPost<
-      StudentRequestRecord,
+    const res = await this.runPost<
+      Record<string, unknown>,
       {
         category: string;
         locationDescription: string;
@@ -495,45 +554,57 @@ export class StudentPortalService {
         photoUrls: readonly string[];
       }
     >('maintenance', {
-      category: payload.category.toUpperCase(),
+      category: toContractMaintenanceCategory(payload.category),
       locationDescription: payload.location.trim(),
       description: payload.description.trim(),
       photoUrls: [],
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<StudentRequestRecord>;
+    }
+    return { ...res, data: mapMaintenanceDtoToStudentRecord(res.data) };
   }
 
   // Contract 06: POST /api/v1/maintenance/:id/confirm-resolution
-  confirmMaintenanceResolution(
+  async confirmMaintenanceResolution(
     requestId: string,
     remarks?: string,
   ): Promise<StudentServiceResult<StudentRequestRecord>> {
-    return this.runPost<StudentRequestRecord, { remarks?: string }>(
+    const res = await this.runPost<Record<string, unknown>, { remarks?: string }>(
       `maintenance/${encodeURIComponent(requestId)}/confirm-resolution`,
       remarks?.trim() ? { remarks: remarks.trim() } : {},
     );
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<StudentRequestRecord>;
+    }
+    return { ...res, data: mapMaintenanceDtoToStudentRecord(res.data) };
   }
 
   // Contract 06: POST /api/v1/maintenance/:id/reopen
-  reopenMaintenanceRequest(
+  async reopenMaintenanceRequest(
     requestId: string,
     reason: string,
   ): Promise<StudentServiceResult<StudentRequestRecord>> {
-    return this.runPost<StudentRequestRecord, { reason: string }>(
+    const res = await this.runPost<Record<string, unknown>, { reason: string }>(
       `maintenance/${encodeURIComponent(requestId)}/reopen`,
       { reason: reason.trim() },
     );
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<StudentRequestRecord>;
+    }
+    return { ...res, data: mapMaintenanceDtoToStudentRecord(res.data) };
   }
 
   // Contract 07: POST /api/v1/complaints (`ADMIN_GRIEVANCE` triggers confidentiality against Manager)
-  submitComplaintRequest(
+  async submitComplaintRequest(
     payload: CreateComplaintRequestPayload,
   ): Promise<StudentServiceResult<StudentRequestRecord>> {
     const category =
       payload.confidential || payload.route === 'manager'
         ? 'ADMIN_GRIEVANCE'
-        : payload.category.toUpperCase().replace(/\s+/g, '_');
-    return this.runPost<
-      StudentRequestRecord,
+        : toContractComplaintCategory(payload.category);
+    const res = await this.runPost<
+      Record<string, unknown>,
       {
         category: string;
         subject: string;
@@ -546,39 +617,49 @@ export class StudentPortalService {
       description: payload.description.trim(),
       attachmentUrls: [],
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<StudentRequestRecord>;
+    }
+    return { ...res, data: mapComplaintDtoToStudentRecord(res.data) };
   }
 
   // Contract 08: POST /api/v1/semester-freezes
-  submitFreezeRequest(
+  async submitFreezeRequest(
     payload: CreateFreezeRequestPayload,
   ): Promise<StudentServiceResult<StudentRequestRecord>> {
-    return this.runPost<
-      StudentRequestRecord,
+    const res = await this.runPost<
+      Record<string, unknown>,
       {
         leavingDate: string;
         expectedRejoinDate: string;
         reason: string;
-        supportingDocumentUrl: string | null;
       }
     >('semester-freezes', {
       leavingDate: payload.leavingDate,
       expectedRejoinDate: payload.expectedRejoinDate,
       reason: payload.reason.trim(),
-      supportingDocumentUrl: null,
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<StudentRequestRecord>;
+    }
+    return { ...res, data: mapFreezeDtoToStudentRecord(res.data) };
   }
 
   // Contract 08: POST /api/v1/clearance
-  submitClearanceRequest(
+  async submitClearanceRequest(
     payload: CreateClearanceRequestPayload,
   ): Promise<StudentServiceResult<StudentRequestRecord>> {
-    return this.runPost<
-      StudentRequestRecord,
+    const res = await this.runPost<
+      Record<string, unknown>,
       { plannedCheckoutDate: string; reason: string }
     >('clearance', {
       plannedCheckoutDate: payload.vacateDate,
       reason: payload.reason.trim(),
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<StudentRequestRecord>;
+    }
+    return { ...res, data: mapClearanceDtoToStudentRecord(res.data) };
   }
 
   // -------------------------------------------------------------------------

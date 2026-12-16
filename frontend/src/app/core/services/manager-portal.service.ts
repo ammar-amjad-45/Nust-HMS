@@ -1,7 +1,28 @@
-import { Injectable, computed, inject } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { catchError, firstValueFrom, map, of } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
-import { toPktIsoTimestamp } from '../mappers/contract-mappers';
+import {
+  Contract01StudentProfileDto,
+  mapAnnouncementDtoToManaged,
+  mapAttendanceToManagerOverview,
+  mapContract01ProfileToUi,
+  mapHostelStructureToOverview,
+  mapMessInvoicesToManagerOverview,
+  mapPendingAllocationsToOverview,
+  toPktIsoTimestamp,
+} from '../mappers/contract-mappers';
+import {
+  mapClearanceDtoToManagerRecord,
+  mapComplaintDtoToManagerRecord,
+  mapFreezeDtoToManagerRecord,
+  mapLeaveDtoToManagerRecord,
+  mapMaintenanceDtoToManagerRecord,
+  mapManagerDashboardDto,
+  mapManagerReportsDto,
+  mapManagerRequestListByType,
+  mapVehicleDtoToManagerRecord,
+  mapVisitorDtoToManagerRecord,
+} from '../mappers/portal-response-mappers';
 import { ApiErrorResponse } from '../models/api.models';
 import {
   AllocateBedPayload,
@@ -65,6 +86,8 @@ export class ManagerPortalService {
   private readonly api = inject(ApiClientService);
   private readonly devPreview = inject(DevPreviewService);
   private readonly auth = inject(AuthService);
+  private readonly pendingExtensionIds = new Map<string, string>();
+  private readonly resolvedHostelNameSignal = signal<string | null>(null);
 
   /** Informational UI scope chip label; backend enforces hostel-level authorization on every endpoint. */
   readonly hostelScopeLabel = computed<string>(() => {
@@ -75,7 +98,10 @@ export class ManagerPortalService {
     if (user?.hostelName) {
       return user.hostelName;
     }
-    return user?.assignedHostelId ? `Hostel ${user.assignedHostelId}` : 'Assigned Hostel';
+    if (this.resolvedHostelNameSignal()) {
+      return this.resolvedHostelNameSignal()!;
+    }
+    return 'Assigned Hostel';
   });
 
   isPreviewModeOnly(): boolean {
@@ -92,17 +118,28 @@ export class ManagerPortalService {
 
   // Contract 08: GET /api/v1/dashboard/manager
   async getDashboardOverview(): Promise<ManagerServiceResult<ManagerDashboardOverview>> {
-    const res = await this.runGet<ManagerDashboardOverview>('dashboard/manager');
-    if (res.ok && res.data) {
-      return {
-        ...res,
-        data: {
-          ...res.data,
-          recentActivity: this.stripConfidentialActivity(res.data.recentActivity),
-        },
-      };
+    if (this.isPreviewModeOnly()) {
+      return this.previewBlocked<ManagerDashboardOverview>();
     }
-    return res;
+    const [dashRes, annRes] = await Promise.all([
+      this.runGet<Record<string, unknown>>('dashboard/manager'),
+      this.runGet<readonly Record<string, unknown>[]>('announcements', { limit: 5 }),
+    ]);
+    if (!dashRes.ok || !dashRes.data) {
+      return dashRes as unknown as ManagerServiceResult<ManagerDashboardOverview>;
+    }
+    const announcements = annRes.ok && Array.isArray(annRes.data) ? annRes.data : [];
+    const mapped = mapManagerDashboardDto(dashRes.data, announcements);
+    if (mapped.kpis.hostelName && mapped.kpis.hostelName !== 'Assigned Hostel') {
+      this.resolvedHostelNameSignal.set(mapped.kpis.hostelName);
+    }
+    return {
+      ...dashRes,
+      data: {
+        ...mapped,
+        recentActivity: this.stripConfidentialActivity(mapped.recentActivity),
+      },
+    };
   }
 
   // [Pending Clarification — Person 2] No dedicated Manager activity endpoint exists in Contracts 01–08.
@@ -137,21 +174,45 @@ export class ManagerPortalService {
 
   // Contract 01: GET /api/v1/students/:id (`OPERATIONAL` projection — omits DOB & addresses, retains guardian)
   async getStudentDetail(studentId: string): Promise<ManagerServiceResult<ManagerStudentDetail>> {
-    const res = await this.runGet<ManagerStudentDetail>(
+    const res = await this.runGet<Record<string, unknown>>(
       `students/${encodeURIComponent(studentId)}`,
     );
-    if (res.ok && res.data) {
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<ManagerStudentDetail>;
+    }
+    if ('personal' in res.data) {
+      const ui = mapContract01ProfileToUi(res.data as unknown as Contract01StudentProfileDto);
       return {
         ...res,
         data: {
-          ...res.data,
-          recentRequests: (res.data.recentRequests ?? []).filter(
-            (r) => !isConfidentialComplaint(r),
-          ),
+          id: ui.id,
+          cmsId: ui.cmsId,
+          fullName: ui.fullName,
+          school: ui.school ?? null,
+          program: ui.program ?? null,
+          semester: ui.semester ?? null,
+          email: ui.email ?? null,
+          phone: ui.phone ?? null,
+          guardianName: ui.guardianName ?? null,
+          guardianRelation: ui.guardianRelation ?? null,
+          guardianPhone: ui.guardianPhone ?? null,
+          floor: ui.floor ?? null,
+          roomNumber: ui.roomNumber ?? null,
+          bedLabel: ui.bedLabel ?? null,
+          allocatedOn: ui.allocatedOn ?? null,
+          residencyStatus: ui.residencyStatus,
+          recentRequests: [],
         },
       };
     }
-    return res;
+    const detail = res.data as unknown as ManagerStudentDetail;
+    return {
+      ...res,
+      data: {
+        ...detail,
+        recentRequests: (detail.recentRequests ?? []).filter((r) => !isConfidentialComplaint(r)),
+      },
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -159,35 +220,67 @@ export class ManagerPortalService {
   // -------------------------------------------------------------------------
 
   // Contract 02: GET /api/v1/hostels/:hostelId/structure
-  getHostelStructure(): Promise<ManagerServiceResult<HostelStructureOverview>> {
+  async getHostelStructure(): Promise<ManagerServiceResult<HostelStructureOverview>> {
     const hostelId = this.getAssignedHostelId();
     if (!hostelId && !this.isPreviewModeOnly()) {
-      return Promise.resolve({
+      return {
         ok: false,
         data: null,
         error: 'Assigned hostel ID is unavailable for this account.',
         isPreviewUnavailable: false,
-      });
+      };
     }
-    return this.runGet<HostelStructureOverview>(
+    const res = await this.runGet<Record<string, unknown>>(
       `hostels/${encodeURIComponent(hostelId ?? 'assigned')}/structure`,
     );
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<HostelStructureOverview>;
+    }
+    const mapped = mapHostelStructureToOverview(res.data);
+    if (mapped.hostelName) {
+      this.resolvedHostelNameSignal.set(mapped.hostelName);
+    }
+    return { ...res, data: mapped };
   }
 
   // Contract 02: GET /api/v1/hostels/:hostelId/pending-allocations
-  getPendingAllocations(): Promise<ManagerServiceResult<PendingAllocationsOverview>> {
+  async getPendingAllocations(): Promise<ManagerServiceResult<PendingAllocationsOverview>> {
     const hostelId = this.getAssignedHostelId();
     if (!hostelId && !this.isPreviewModeOnly()) {
-      return Promise.resolve({
+      return {
         ok: false,
         data: null,
         error: 'Assigned hostel ID is unavailable for this account.',
         isPreviewUnavailable: false,
-      });
+      };
     }
-    return this.runGet<PendingAllocationsOverview>(
-      `hostels/${encodeURIComponent(hostelId ?? 'assigned')}/pending-allocations`,
-    );
+    const encodedId = encodeURIComponent(hostelId ?? 'assigned');
+    const [pendingRes, structureRes, allocRes] = await Promise.all([
+      this.runGet<readonly Record<string, unknown>[] | PendingAllocationsOverview>(
+        `hostels/${encodedId}/pending-allocations`,
+      ),
+      this.runGet<Record<string, unknown>>(`hostels/${encodedId}/structure`),
+      this.runGet<readonly Record<string, unknown>[]>('allocations', { limit: 20 }),
+    ]);
+    if (!pendingRes.ok || !pendingRes.data) {
+      return pendingRes as unknown as ManagerServiceResult<PendingAllocationsOverview>;
+    }
+    if (!Array.isArray(pendingRes.data) && 'pendingStudents' in pendingRes.data) {
+      return { ...pendingRes, data: pendingRes.data };
+    }
+    const structure =
+      structureRes.ok && structureRes.data
+        ? mapHostelStructureToOverview(structureRes.data)
+        : null;
+    const allocations = allocRes.ok && Array.isArray(allocRes.data) ? allocRes.data : [];
+    return {
+      ...pendingRes,
+      data: mapPendingAllocationsToOverview(
+        pendingRes.data as readonly Record<string, unknown>[],
+        structure,
+        allocations,
+      ),
+    };
   }
 
   // Contract 02: POST /api/v1/allocations
@@ -218,8 +311,40 @@ export class ManagerPortalService {
   // -------------------------------------------------------------------------
 
   // Contract 03: GET /api/v1/attendance?date=YYYY-MM-DD
-  getNightAttendance(date: string): Promise<ManagerServiceResult<ManagerNightAttendanceOverview>> {
-    return this.runGet<ManagerNightAttendanceOverview>('attendance', { date });
+  async getNightAttendance(
+    date: string,
+  ): Promise<ManagerServiceResult<ManagerNightAttendanceOverview>> {
+    if (this.isPreviewModeOnly()) {
+      return this.previewBlocked<ManagerNightAttendanceOverview>();
+    }
+    const [attRes, excRes, cfgRes] = await Promise.all([
+      this.runGet<readonly Record<string, unknown>[] | ManagerNightAttendanceOverview>(
+        'attendance',
+        { date, limit: 100 },
+      ),
+      this.runGet<readonly Record<string, unknown>[]>('attendance/exceptions', {
+        date,
+        limit: 100,
+      }),
+      this.runGet<Record<string, unknown>>('system-config/attendance'),
+    ]);
+    if (!attRes.ok || !attRes.data) {
+      return attRes as unknown as ManagerServiceResult<ManagerNightAttendanceOverview>;
+    }
+    if (!Array.isArray(attRes.data) && 'rows' in attRes.data) {
+      return { ...attRes, data: attRes.data };
+    }
+    const exceptions = excRes.ok && Array.isArray(excRes.data) ? excRes.data : [];
+    const cfg = cfgRes.ok && cfgRes.data ? cfgRes.data : null;
+    return {
+      ...attRes,
+      data: mapAttendanceToManagerOverview(
+        attRes.data as readonly Record<string, unknown>[],
+        exceptions,
+        date,
+        cfg,
+      ),
+    };
   }
 
   // Contract 03: GET /api/v1/attendance/exceptions?date=YYYY-MM-DD
@@ -290,63 +415,86 @@ export class ManagerPortalService {
     if (!endpoint) {
       return { ok: true, data: [], error: null, isPreviewUnavailable: false };
     }
-    const res = await this.runGet<readonly ManagerRequestRecord[]>(endpoint);
-    if (res.ok && res.data) {
-      return {
-        ...res,
-        data: res.data.filter((r) => !isConfidentialComplaint(r)),
-      };
+    const res = await this.runGet<readonly Record<string, unknown>[]>(endpoint);
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<readonly ManagerRequestRecord[]>;
     }
-    return res;
+    const mapped = mapManagerRequestListByType(type, res.data);
+    for (const item of mapped) {
+      if (item.pendingExtensionId) {
+        this.pendingExtensionIds.set(item.id, item.pendingExtensionId);
+      }
+    }
+    return {
+      ...res,
+      data: mapped.filter((r) => !isConfidentialComplaint(r)),
+    };
   }
 
   // Contracts 04 & 06: PATCH /{leaves|visitors|vehicles}/:id/decision (profile corrections pending C09)
-  decideRequest(
+  async decideRequest(
     payload: StaffDecisionPayload,
     kind: 'leave' | 'visitor' | 'vehicle' | 'profile' = 'leave',
   ): Promise<ManagerServiceResult<ManagerRequestRecord>> {
     if (kind === 'profile') {
       if (this.isPreviewModeOnly()) {
-        return Promise.resolve(this.previewBlocked<ManagerRequestRecord>());
+        return this.previewBlocked<ManagerRequestRecord>();
       }
-      return Promise.resolve({
+      return {
         ok: false,
         data: null,
         error: CONTRACT_09_PENDING_MESSAGE,
         isPreviewUnavailable: false,
-      });
+      };
     }
     const resource = kind === 'leave' ? 'leaves' : kind === 'visitor' ? 'visitors' : 'vehicles';
-    return this.runPatch<
-      ManagerRequestRecord,
+    const res = await this.runPatch<
+      Record<string, unknown>,
       { decision: 'APPROVED' | 'REJECTED'; remarks?: string }
     >(`${resource}/${encodeURIComponent(payload.requestId)}/decision`, {
       decision: payload.decision === 'Approved' ? 'APPROVED' : 'REJECTED',
       remarks: payload.remarks?.trim() || undefined,
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<ManagerRequestRecord>;
+    }
+    return {
+      ...res,
+      data:
+        kind === 'leave'
+          ? mapLeaveDtoToManagerRecord(res.data)
+          : kind === 'visitor'
+            ? mapVisitorDtoToManagerRecord(res.data)
+            : mapVehicleDtoToManagerRecord(res.data),
+    };
   }
 
   // Contract 04: PATCH /api/v1/leaves/:id/cancellation-decision
-  decideLeaveCancellation(
+  async decideLeaveCancellation(
     payload: LeaveCancellationDecisionPayload,
   ): Promise<ManagerServiceResult<ManagerRequestRecord>> {
-    return this.runPatch<
-      ManagerRequestRecord,
+    const res = await this.runPatch<
+      Record<string, unknown>,
       { decision: 'APPROVED' | 'REJECTED'; remarks?: string }
     >(`leaves/${encodeURIComponent(payload.requestId)}/cancellation-decision`, {
       decision: payload.approve ? 'APPROVED' : 'REJECTED',
       remarks: payload.remarks?.trim() || undefined,
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<ManagerRequestRecord>;
+    }
+    return { ...res, data: mapLeaveDtoToManagerRecord(res.data) };
   }
 
   // Contract 04: PATCH /api/v1/leaves/:id/extensions/:extensionId/decision
-  decideLeaveExtension(
+  async decideLeaveExtension(
     payload: LeaveExtensionDecisionPayload,
     extensionId?: string,
   ): Promise<ManagerServiceResult<ManagerRequestRecord>> {
-    const extId = extensionId || payload.requestId;
-    return this.runPatch<
-      ManagerRequestRecord,
+    const extId =
+      extensionId || this.pendingExtensionIds.get(payload.requestId) || payload.requestId;
+    const res = await this.runPatch<
+      Record<string, unknown>,
       { decision: 'APPROVED' | 'REJECTED'; remarks?: string }
     >(
       `leaves/${encodeURIComponent(payload.requestId)}/extensions/${encodeURIComponent(extId)}/decision`,
@@ -355,112 +503,149 @@ export class ManagerPortalService {
         remarks: payload.remarks?.trim() || undefined,
       },
     );
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<ManagerRequestRecord>;
+    }
+    this.pendingExtensionIds.delete(payload.requestId);
+    return { ...res, data: mapLeaveDtoToManagerRecord(res.data) };
   }
 
   // Contract 04: POST /api/v1/leaves/:id/return
-  recordActualReturn(
+  async recordActualReturn(
     payload: RecordActualReturnPayload,
   ): Promise<ManagerServiceResult<ManagerRequestRecord>> {
-    return this.runPost<ManagerRequestRecord, { actualReturnAt: string; remarks?: string }>(
-      `leaves/${encodeURIComponent(payload.requestId)}/return`,
-      {
-        actualReturnAt: toPktIsoTimestamp(payload.actualReturnDate, '14:00:00'),
-        remarks: payload.note?.trim() || undefined,
-      },
-    );
+    const res = await this.runPost<
+      Record<string, unknown>,
+      { actualReturnAt: string; remarks?: string }
+    >(`leaves/${encodeURIComponent(payload.requestId)}/return`, {
+      actualReturnAt: toPktIsoTimestamp(payload.actualReturnDate, '14:00:00'),
+      remarks: payload.note?.trim() || undefined,
+    });
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<ManagerRequestRecord>;
+    }
+    return { ...res, data: mapLeaveDtoToManagerRecord(res.data) };
   }
 
   // Contract 06: PATCH /api/v1/maintenance/:id/assign
-  assignWork(payload: AssignWorkPayload): Promise<ManagerServiceResult<ManagerRequestRecord>> {
-    return this.runPatch<
-      ManagerRequestRecord,
+  async assignWork(payload: AssignWorkPayload): Promise<ManagerServiceResult<ManagerRequestRecord>> {
+    const res = await this.runPatch<
+      Record<string, unknown>,
       { assignedToName: string; remarks?: string }
     >(`maintenance/${encodeURIComponent(payload.requestId)}/assign`, {
       assignedToName: payload.assignee.trim(),
       remarks: payload.note?.trim() || undefined,
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<ManagerRequestRecord>;
+    }
+    return { ...res, data: mapMaintenanceDtoToManagerRecord(res.data) };
   }
 
   // Contract 06 & 07: PATCH /maintenance/:id/status | PATCH /complaints/:id/status
-  setWorkInProgress(
+  async setWorkInProgress(
     payload: UpdateWorkProgressPayload,
     kind: 'maintenance' | 'complaint' = 'maintenance',
   ): Promise<ManagerServiceResult<ManagerRequestRecord>> {
     if (kind === 'complaint') {
-      return this.runPatch<
-        ManagerRequestRecord,
+      const res = await this.runPatch<
+        Record<string, unknown>,
         { status: 'UNDER_REVIEW'; resolutionRemarks?: string }
       >(`complaints/${encodeURIComponent(payload.requestId)}/status`, {
         status: 'UNDER_REVIEW',
         resolutionRemarks: payload.note?.trim() || undefined,
       });
+      if (!res.ok || !res.data) {
+        return res as unknown as ManagerServiceResult<ManagerRequestRecord>;
+      }
+      return { ...res, data: mapComplaintDtoToManagerRecord(res.data) };
     }
-    return this.runPatch<
-      ManagerRequestRecord,
+    const res = await this.runPatch<
+      Record<string, unknown>,
       { status: 'IN_PROGRESS'; completionRemarks?: string }
     >(`maintenance/${encodeURIComponent(payload.requestId)}/status`, {
       status: 'IN_PROGRESS',
       completionRemarks: payload.note?.trim() || undefined,
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<ManagerRequestRecord>;
+    }
+    return { ...res, data: mapMaintenanceDtoToManagerRecord(res.data) };
   }
 
   // Contract 06 & 07: PATCH /maintenance/:id/status (COMPLETED) | PATCH /complaints/:id/status (RESOLVED)
-  resolveWork(
+  async resolveWork(
     payload: ResolveWorkPayload,
     kind: 'maintenance' | 'complaint' = 'maintenance',
   ): Promise<ManagerServiceResult<ManagerRequestRecord>> {
     if (kind === 'complaint') {
-      return this.runPatch<
-        ManagerRequestRecord,
+      const res = await this.runPatch<
+        Record<string, unknown>,
         { status: 'RESOLVED'; resolutionRemarks: string }
       >(`complaints/${encodeURIComponent(payload.requestId)}/status`, {
         status: 'RESOLVED',
         resolutionRemarks: payload.resolution.trim(),
       });
+      if (!res.ok || !res.data) {
+        return res as unknown as ManagerServiceResult<ManagerRequestRecord>;
+      }
+      return { ...res, data: mapComplaintDtoToManagerRecord(res.data) };
     }
-    return this.runPatch<
-      ManagerRequestRecord,
+    const res = await this.runPatch<
+      Record<string, unknown>,
       { status: 'COMPLETED'; completionRemarks: string }
     >(`maintenance/${encodeURIComponent(payload.requestId)}/status`, {
       status: 'COMPLETED',
       completionRemarks: payload.resolution.trim(),
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<ManagerRequestRecord>;
+    }
+    return { ...res, data: mapMaintenanceDtoToManagerRecord(res.data) };
   }
 
   // Contract 08: PATCH /api/v1/semester-freezes/:id/manager-review
   // Finalized policy: Manager ONLY forwards to DD Hostels (never rejects; server removal pending Contract 09).
-  forwardSemesterFreeze(
+  async forwardSemesterFreeze(
     payload: ForwardFreezePayload,
   ): Promise<ManagerServiceResult<ManagerRequestRecord>> {
-    return this.runPatch<
-      ManagerRequestRecord,
+    const res = await this.runPatch<
+      Record<string, unknown>,
       { action: 'FORWARD_TO_DD_HOSTELS'; remarks: string }
     >(`semester-freezes/${encodeURIComponent(payload.requestId)}/manager-review`, {
       action: 'FORWARD_TO_DD_HOSTELS',
       remarks: payload.remarks.trim(),
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<ManagerRequestRecord>;
+    }
+    return { ...res, data: mapFreezeDtoToManagerRecord(res.data) };
   }
 
   // Contract 08: PATCH /api/v1/clearance/:id/hostel-stage
-  approveManagerClearanceCheck(
+  async approveManagerClearanceCheck(
     payload: ManagerClearanceCheckPayload,
   ): Promise<ManagerServiceResult<ManagerRequestRecord>> {
-    return this.runPatch<
-      ManagerRequestRecord,
+    const res = await this.runPatch<
+      Record<string, unknown>,
       {
         decision: 'CLEARED';
         roomConditionOk: boolean;
         inventoryCheckedOk: boolean;
         keysAndCardReturned: boolean;
-        remarks?: string;
+        remarks: string;
       }
     >(`clearance/${encodeURIComponent(payload.requestId)}/hostel-stage`, {
       decision: 'CLEARED',
       roomConditionOk: payload.roomInspected,
       inventoryCheckedOk: payload.vacatingConfirmed,
       keysAndCardReturned: payload.keysReturned,
-      remarks: payload.note?.trim() || undefined,
+      remarks: payload.note?.trim() || 'Room inspected and keys/card returned.',
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<ManagerRequestRecord>;
+    }
+    return { ...res, data: mapClearanceDtoToManagerRecord(res.data) };
   }
 
   // [Pending Contract 09] Manager final clearance confirmation endpoint is reserved for Contract 09.
@@ -483,13 +668,36 @@ export class ManagerPortalService {
   // -------------------------------------------------------------------------
 
   // Contract 05: GET /api/v1/mess/invoices
-  getMessBillingOverview(
+  async getMessBillingOverview(
     period?: string,
   ): Promise<ManagerServiceResult<ManagerMessBillingOverview>> {
-    return this.runGet<ManagerMessBillingOverview>(
+    const res = await this.runGet<readonly Record<string, unknown>[] | ManagerMessBillingOverview>(
       'mess/invoices',
-      period ? { billingMonth: period } : undefined,
+      period ? { billingMonth: period, limit: 100 } : { limit: 100 },
     );
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<ManagerMessBillingOverview>;
+    }
+    if (!Array.isArray(res.data) && 'rows' in res.data) {
+      return { ...res, data: res.data };
+    }
+    const rawList = res.data as readonly Record<string, unknown>[];
+    const firstHostelName = (rawList[0]?.['hostel'] as Record<string, unknown> | undefined)?.[
+      'name'
+    ];
+    if (typeof firstHostelName === 'string' && firstHostelName.trim()) {
+      this.resolvedHostelNameSignal.set(firstHostelName.trim());
+    } else if (!this.auth.currentUser()?.hostelName && !this.resolvedHostelNameSignal()) {
+      const hostelsRes = await this.runGet<readonly Record<string, unknown>[]>('hostels');
+      const assignedName = hostelsRes.ok ? hostelsRes.data?.[0]?.['name'] : null;
+      if (typeof assignedName === 'string' && assignedName.trim()) {
+        this.resolvedHostelNameSignal.set(assignedName.trim());
+      }
+    }
+    return {
+      ...res,
+      data: mapMessInvoicesToManagerOverview(rawList, period),
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -497,29 +705,62 @@ export class ManagerPortalService {
   // -------------------------------------------------------------------------
 
   // Contract 07: GET /api/v1/announcements
-  getAnnouncements(): Promise<ManagerServiceResult<readonly ManagedAnnouncement[]>> {
-    return this.runGet<readonly ManagedAnnouncement[]>('announcements');
+  async getAnnouncements(): Promise<ManagerServiceResult<readonly ManagedAnnouncement[]>> {
+    const res = await this.runGet<readonly Record<string, unknown>[]>('announcements');
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<readonly ManagedAnnouncement[]>;
+    }
+    return {
+      ...res,
+      data: res.data.map((a) =>
+        mapAnnouncementDtoToManaged(a, String(a['scope'] ?? '').toUpperCase() !== 'UNIVERSITY_WIDE'),
+      ),
+    };
   }
 
   // Contract 07: POST /api/v1/announcements | PATCH /api/v1/announcements/:id
-  saveAnnouncement(
+  async saveAnnouncement(
     payload: SaveAnnouncementPayload,
   ): Promise<ManagerServiceResult<ManagedAnnouncement>> {
-    const body = {
+    const priority = payload.important ? ('IMPORTANT' as const) : ('NORMAL' as const);
+    const expiresAt = payload.expiresAt ? toPktIsoTimestamp(payload.expiresAt, '23:59:59') : undefined;
+    if (payload.id) {
+      const res = await this.runPatch<
+        Record<string, unknown>,
+        { title: string; body: string; priority: 'IMPORTANT' | 'NORMAL'; expiresAt?: string }
+      >(`announcements/${encodeURIComponent(payload.id)}`, {
+        title: payload.title.trim(),
+        body: payload.body.trim(),
+        priority,
+        expiresAt,
+      });
+      if (!res.ok || !res.data) {
+        return res as unknown as ManagerServiceResult<ManagedAnnouncement>;
+      }
+      return { ...res, data: mapAnnouncementDtoToManaged(res.data, true) };
+    }
+    const res = await this.runPost<
+      Record<string, unknown>,
+      {
+        title: string;
+        body: string;
+        scope: 'HOSTEL_SPECIFIC';
+        hostelId?: string;
+        priority: 'IMPORTANT' | 'NORMAL';
+        expiresAt?: string;
+      }
+    >('announcements', {
       title: payload.title.trim(),
       body: payload.body.trim(),
-      scope: 'HOSTEL_SPECIFIC' as const,
+      scope: 'HOSTEL_SPECIFIC',
       hostelId: payload.hostelId || this.getAssignedHostelId() || undefined,
-      priority: payload.important ? ('IMPORTANT' as const) : ('NORMAL' as const),
-      expiresAt: payload.expiresAt ? toPktIsoTimestamp(payload.expiresAt, '23:59:59') : undefined,
-    };
-    if (payload.id) {
-      return this.runPatch<ManagedAnnouncement, typeof body>(
-        `announcements/${encodeURIComponent(payload.id)}`,
-        body,
-      );
+      priority,
+      expiresAt,
+    });
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<ManagedAnnouncement>;
     }
-    return this.runPost<ManagedAnnouncement, typeof body>('announcements', body);
+    return { ...res, data: mapAnnouncementDtoToManaged(res.data, true) };
   }
 
   // Contract 07: PATCH /api/v1/announcements/:id { isActive: false } (no DELETE endpoint)
@@ -551,16 +792,13 @@ export class ManagerPortalService {
     }
     return {
       ok: true,
-      data: {
+      data: mapManagerReportsDto({
         hostelName: this.hostelScopeLabel(),
-        generatedDate: new Date().toISOString().slice(0, 10),
-        attendanceLast7Nights: [],
-        occupancyByFloor: [],
-        occupancyCaption: 'Loaded from Contract 08 /reports/* endpoints.',
-        leaveBreakdown: [],
-        complaintsAndMaintenance: [],
-        csvSummaryRows: [],
-      },
+        occupancy: occ.ok ? occ.data : null,
+        attendance: att.ok ? att.data : null,
+        messBilling: mess.ok ? mess.data : null,
+        maintenance: maint.ok ? maint.data : null,
+      }),
       error: null,
       isPreviewUnavailable: false,
     };

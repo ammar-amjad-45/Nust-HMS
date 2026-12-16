@@ -87,4 +87,19 @@ describe('StudentPortalService', () => {
     expect(res.ok).toBe(true);
     expect(res.data?.cmsId).toBe('400001');
   });
+
+  it('handles markAnnouncementRead without hitting /notifications/:id/read', async () => {
+    auth.setSessionUser({
+      id: 'u-1',
+      fullName: 'Test Student',
+      username: '400001',
+      role: 'student',
+      portal: 'student',
+      studentId: 's-1',
+    });
+
+    const res = await service.markAnnouncementRead('ann-123');
+    expect(res.ok).toBe(true);
+    httpMock.expectNone(`${environment.apiBaseUrl}/notifications/ann-123/read`);
+  });
 });

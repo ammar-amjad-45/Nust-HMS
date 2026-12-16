@@ -26,12 +26,10 @@ import { StatusBadgeComponent } from '../../../shared/components/status-badge/st
 import { formatDisplayDate } from '../../../shared/utilities/date-format.util';
 
 const COMPLAINT_CATEGORIES = [
-  'Room',
-  'Mess',
+  'Mess Service',
   'Cleanliness',
-  'Security',
-  'Internet',
-  'Staff conduct',
+  'Amenities',
+  'Staff Behaviour',
   'Other',
 ] as const;
 
@@ -139,7 +137,7 @@ const COMPLAINT_ASSIGNEES = [
               Assign and respond
             </button>
           }
-          @if (r.status !== 'Resolved') {
+          @if (r.status !== 'Resolved' && r.status !== 'Closed') {
             <button type="button" class="btn btn-primary" (click)="openResolveModal(r)">
               Record resolution
             </button>
@@ -245,19 +243,19 @@ export class ManagerComplaintsComponent implements OnInit {
     {
       value: 'open',
       label: 'Open',
-      count: this.ordinaryRequests().filter((r) => r.status !== 'Resolved').length,
+      count: this.ordinaryRequests().filter((r) => r.status !== 'Resolved' && r.status !== 'Closed').length,
     },
     {
       value: 'resolved',
       label: 'Resolved',
-      count: this.ordinaryRequests().filter((r) => r.status === 'Resolved').length,
+      count: this.ordinaryRequests().filter((r) => r.status === 'Resolved' || r.status === 'Closed').length,
     },
   ]);
 
   protected readonly filteredRows = computed(() =>
     this.activeQueue() === 'open'
-      ? this.ordinaryRequests().filter((r) => r.status !== 'Resolved')
-      : this.ordinaryRequests().filter((r) => r.status === 'Resolved'),
+      ? this.ordinaryRequests().filter((r) => r.status !== 'Resolved' && r.status !== 'Closed')
+      : this.ordinaryRequests().filter((r) => r.status === 'Resolved' || r.status === 'Closed'),
   );
 
   protected readonly columns: readonly TableColumn<ManagerRequestRecord>[] = [
