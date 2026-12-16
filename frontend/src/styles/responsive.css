@@ -1,0 +1,140 @@
+/* NUST HMS · responsive behaviour controlled via LayoutService body classes */
+@layer components {
+  .is-drawer .side {
+    display: none;
+  }
+
+  .is-drawer .main {
+    padding: 16px 16px 32px;
+  }
+
+  .is-drawer .hdr-tag {
+    display: none;
+  }
+
+  .is-narrow .hdr-title .full {
+    display: none;
+  }
+
+  .is-narrow .hdr-title .short {
+    display: inline;
+  }
+
+  .is-narrow .hdr-profile .hdr-name,
+  .is-narrow .hdr-profile .chev,
+  .is-narrow .hdr-fs,
+  .is-narrow .hdr-div {
+    display: none;
+  }
+
+  .is-narrow .hdr {
+    height: 56px;
+    padding: 0 6px 0 4px;
+  }
+
+  .is-narrow .side {
+    top: 56px;
+  }
+
+  .is-narrow .hdr-logo {
+    width: 32px;
+    height: 32px;
+    font-size: 7px;
+    line-height: 8px;
+  }
+
+  .is-narrow h1 {
+    font-size: 20px;
+    line-height: 28px;
+  }
+
+  .is-narrow .card-pad {
+    padding: 16px;
+  }
+
+  .is-narrow .page {
+    gap: 16px;
+  }
+
+  .is-narrow .btn {
+    min-height: 44px;
+  }
+
+  .is-narrow .btn-sm {
+    min-height: 40px;
+  }
+
+  .is-narrow .dialog-foot .btn {
+    flex: 1;
+  }
+
+  .is-narrow .toasts {
+    bottom: 80px;
+  }
+
+  /* Student bottom navigation replaces the drawer toggle */
+  .is-bottomnav .hdr-menu {
+    display: none;
+  }
+
+  .is-bottomnav .main {
+    padding-bottom: 96px;
+  }
+
+  body:not(.is-bottomnav) .bnav {
+    display: none;
+  }
+
+  /* Tables become row cards on narrow screens */
+  .is-narrow .table-cards thead {
+    display: none;
+  }
+
+  .is-narrow .table-cards,
+  .is-narrow .table-cards tbody,
+  .is-narrow .table-cards tr,
+  .is-narrow .table-cards td,
+  .is-narrow .table-cards th {
+    display: block;
+    width: 100%;
+  }
+
+  .is-narrow .table-cards tr {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--c-divider);
+  }
+
+  .is-narrow .table-cards tbody td,
+  .is-narrow .table-cards tbody th {
+    border: 0;
+    padding: 3px 0 3px 40%;
+    position: relative;
+  }
+
+  .is-narrow .table-cards tbody td::before,
+  .is-narrow .table-cards tbody th::before {
+    content: attr(data-l);
+    position: absolute;
+    left: 0;
+    width: 38%;
+    font-size: 12px;
+    line-height: 20px;
+    color: var(--c-muted);
+    font-weight: 500;
+  }
+
+  .is-narrow .table-cards tbody td.cell-main,
+  .is-narrow .table-cards tbody th.cell-main {
+    padding-left: 0;
+    font-weight: 600;
+  }
+
+  .is-narrow .table-cards tbody td.cell-main::before,
+  .is-narrow .table-cards tbody th.cell-main::before {
+    display: none;
+  }
+
+  .is-narrow .table-cards .num {
+    text-align: left;
+  }
+}
