@@ -23,16 +23,14 @@ import { StatusBadgeComponent } from '../../../shared/components/status-badge/st
 import { formatDisplayDate } from '../../../shared/utilities/date-format.util';
 
 const MAINTENANCE_CATEGORIES = [
-  'Electrical',
-  'Plumbing',
-  'Carpentry',
-  'Furniture',
-  'Cleaning',
-  'Internet',
-  'Other',
+  { value: 'ELECTRICAL', label: 'Electrical' },
+  { value: 'PLUMBING', label: 'Plumbing' },
+  { value: 'FURNITURE', label: 'Furniture & Carpentry' },
+  { value: 'CLEANING', label: 'Cleaning' },
+  { value: 'OTHER', label: 'Other (Internet / General)' },
 ] as const;
 
-const MAINTENANCE_STATUSES = ['Submitted', 'Assigned', 'In Progress', 'Resolved'] as const;
+const MAINTENANCE_STATUSES = ['Pending', 'Assigned', 'In Progress', 'Completed'] as const;
 
 /**
  * Student Maintenance Requests module (`/student/maintenance`).
@@ -148,8 +146,8 @@ const MAINTENANCE_STATUSES = ['Submitted', 'Assigned', 'In Progress', 'Resolved'
               [class.is-invalid]="!!fieldError('category')"
             >
               <option value="">Select category</option>
-              @for (cat of categories; track cat) {
-                <option [value]="cat">{{ cat }}</option>
+              @for (cat of categories; track cat.value) {
+                <option [value]="cat.value">{{ cat.label }}</option>
               }
             </select>
           </app-form-field>
@@ -254,8 +252,8 @@ export class StudentMaintenanceComponent implements OnInit {
 
   protected readonly form = this.fb.nonNullable.group({
     category: ['', Validators.required],
-    location: ['', [Validators.required, Validators.maxLength(120)]],
-    description: ['', [Validators.required, Validators.maxLength(400)]],
+    location: ['', [Validators.required, Validators.minLength(3), Validators.maxLength(200)]],
+    description: ['', [Validators.required, Validators.minLength(5), Validators.maxLength(2000)]],
   });
 
   protected readonly columns: readonly TableColumn<StudentRequestRecord>[] = [

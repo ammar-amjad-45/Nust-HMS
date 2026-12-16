@@ -131,6 +131,7 @@ export interface AdminHostelRecord {
   readonly gender: 'Boys' | 'Girls';
   readonly active: boolean;
   readonly floors: number;
+  readonly totalRooms?: number;
   readonly roomsPerFloor: number;
   readonly bedsPerRoom: number;
   readonly totalBeds: number;
@@ -147,6 +148,7 @@ export interface SaveHostelPayload {
   readonly name: string;
   readonly gender: 'Boys' | 'Girls';
   readonly floors: number;
+  readonly totalRooms?: number;
   readonly roomsPerFloor: number;
   readonly bedsPerRoom: number;
 }

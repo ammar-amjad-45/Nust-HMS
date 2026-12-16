@@ -99,7 +99,10 @@ const CODE_PATTERN = /^[A-Z]{1,3}$/;
             }
             @case ('structure') {
               <span>
-                {{ row.floors }} floors · {{ row.roomsPerFloor }} rooms · {{ row.bedsPerRoom }} beds
+                {{ row.floors }} {{ row.floors === 1 ? 'floor' : 'floors' }} ·
+                {{ row.totalRooms ?? (row.floors * row.roomsPerFloor) }}
+                {{ (row.totalRooms ?? (row.floors * row.roomsPerFloor)) === 1 ? 'room' : 'rooms' }} ·
+                {{ row.totalBeds }} {{ row.totalBeds === 1 ? 'bed' : 'beds' }}
               </span>
               @if (row.outOfServiceRoomsCount > 0) {
                 <span class="sub">{{ row.outOfServiceRoomsCount }} room(s) out of service</span>
@@ -109,10 +112,20 @@ const CODE_PATTERN = /^[A-Z]{1,3}$/;
               <span>{{ row.occupiedBeds | number }} / {{ row.totalBeds | number }}</span>
             }
             @case ('geofence') {
-              <span class="mono text-[12px]">
-                {{ row.geofence.latitude.toFixed(4) }}, {{ row.geofence.longitude.toFixed(4) }}
-              </span>
-              <span class="sub">{{ row.geofence.radiusMeters }} m radius</span>
+              <app-status-badge
+                [label]="isGeofenceConfigured(row) ? 'Configured' : 'Not set'"
+                [small]="true"
+              />
+              @if (row.geofence?.latitude != null && row.geofence?.longitude != null) {
+                <span class="sub mono">
+                  {{ row.geofence.latitude!.toFixed(4) }}, {{ row.geofence.longitude!.toFixed(4) }}
+                  @if (row.geofence.radiusMeters) {
+                    · {{ row.geofence.radiusMeters }} m
+                  }
+                </span>
+              } @else {
+                <span class="sub">No active boundary</span>
+              }
             }
             @case ('status') {
               <app-status-badge [label]="row.active ? 'Active' : 'Inactive'" [small]="true" />
@@ -482,7 +495,11 @@ export class AdminHostelsComponent implements OnInit {
       sortValue: (h) => h.occupiedBeds,
       value: (h) => `${h.occupiedBeds}/${h.totalBeds}`,
     },
-    { key: 'geofence', label: 'Geofence', value: (h) => `${h.geofence.radiusMeters} m` },
+    {
+      key: 'geofence',
+      label: 'Geofence',
+      value: (h) => (this.isGeofenceConfigured(h) ? 'Configured' : 'Not set'),
+    },
     { key: 'status', label: 'Status', sortable: true, value: (h) => (h.active ? 'Active' : 'Inactive') },
     { key: 'actions', label: 'Actions', value: () => '' },
   ];
@@ -527,6 +544,14 @@ export class AdminHostelsComponent implements OnInit {
 
   ngOnInit(): void {
     void this.loadHostels();
+  }
+
+  protected isGeofenceConfigured(hostel: AdminHostelRecord): boolean {
+    return Boolean(
+      hostel.geofence?.isActive ||
+        hostel.geofence?.boundary?.coordinates?.[0]?.length ||
+        (hostel.geofence?.latitude != null && hostel.geofence?.longitude != null),
+    );
   }
 
   protected async loadHostels(): Promise<void> {

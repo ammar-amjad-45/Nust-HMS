@@ -534,6 +534,8 @@ export interface EarlyReturnInfo {
 
 export interface StudentRequestRecord {
   readonly id: string;
+  readonly referenceCode?: string | null;
+  readonly issueSnippet?: string | null;
   readonly type: StudentRequestType;
   readonly summary: string;
   readonly status: string;

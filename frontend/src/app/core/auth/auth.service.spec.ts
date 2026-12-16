@@ -270,4 +270,62 @@ describe('AuthService, Contract 01 Alignment, Interceptors & Route Guards', () =
     );
     expect(confAllowed).toBe(true);
   });
+
+  it('normalizes real NestJS Contract 01 uppercase role/portal and identifier fields on login and refresh', async () => {
+    const loginPromise = firstValueFrom(auth.login('mgr.hajveri', 'Password123!'));
+    const loginReq = httpMock.expectOne(`${environment.apiBaseUrl}/auth/login`);
+    loginReq.flush({
+      success: true,
+      message: 'Login successful',
+      data: {
+        accessToken: 'jwt-mgr',
+        tokenType: 'Bearer',
+        expiresInSeconds: 900,
+        user: {
+          id: 'u-mgr',
+          identifier: 'mgr.hajveri',
+          fullName: 'Hajveri Manager',
+          role: 'HOSTEL_MANAGER',
+          portal: 'MANAGER',
+          staffTitle: 'MANAGER',
+          assignedHostelId: 'h-hajveri',
+          studentId: null,
+        },
+      },
+    });
+
+    const loginRes = await loginPromise;
+    expect(loginRes.ok).toBe(true);
+    expect(loginRes.user?.username).toBe('mgr.hajveri');
+    expect(loginRes.user?.role).toBe('manager');
+    expect(loginRes.user?.portal).toBe('manager');
+    expect(auth.currentPortal()).toBe('manager');
+    expect(auth.homeRouteForUser()).toBe('/manager/dashboard');
+
+    const refreshPromise = firstValueFrom(auth.refreshSession());
+    const refreshReq = httpMock.expectOne(`${environment.apiBaseUrl}/auth/refresh`);
+    refreshReq.flush({
+      success: true,
+      message: 'Session refreshed successfully',
+      data: {
+        accessToken: 'jwt-admin',
+        user: {
+          id: 'u-admin',
+          identifier: 'admin.hms',
+          fullName: 'System Admin',
+          role: 'SYSTEM_ADMIN',
+          portal: 'ADMIN',
+          staffTitle: 'ADMIN',
+          assignedHostelId: null,
+          studentId: null,
+        },
+      },
+    });
+
+    expect(await refreshPromise).toBe(true);
+    expect(auth.currentUser()?.username).toBe('admin.hms');
+    expect(auth.currentPortal()).toBe('admin');
+    expect(auth.homeRouteForUser()).toBe('/admin/dashboard');
+    expect(auth.hasConfidentialAccess()).toBe(true);
+  });
 });

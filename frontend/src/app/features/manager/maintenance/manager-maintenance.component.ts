@@ -25,10 +25,8 @@ import { formatDisplayDate } from '../../../shared/utilities/date-format.util';
 const MAINTENANCE_CATEGORIES = [
   'Electrical',
   'Plumbing',
-  'Carpentry',
   'Furniture',
   'Cleaning',
-  'Internet',
   'Other',
 ] as const;
 
@@ -105,7 +103,9 @@ const MAINTENANCE_ASSIGNEES = [
               <button type="button" class="row-btn" (click)="selectedRequest.set(row)">
                 {{ row.summary }}
               </button>
-              <span class="sub mono">{{ row.id }}</span>
+              <span class="sub">
+                <span class="mono">{{ row.referenceCode || (row.id.length > 12 ? row.id.slice(0, 8) : row.id) }}</span>@if (row.issueSnippet) { · {{ row.issueSnippet }} }
+              </span>
             }
             @case ('assignee') {
               <span>{{ row.extraMeta?.assignee || 'Not assigned' }}</span>
@@ -128,17 +128,17 @@ const MAINTENANCE_ASSIGNEES = [
     >
       <ng-container actions>
         @if (selectedRequest(); as r) {
-          @if (r.status === 'Submitted' || r.status === 'Assigned') {
+          @if (r.status === 'Pending' || r.status === 'Submitted' || r.status === 'Assigned') {
             <button type="button" class="btn btn-secondary" (click)="openAssignModal(r)">
-              {{ r.status === 'Submitted' ? 'Assign work' : 'Reassign' }}
+              {{ r.status === 'Pending' || r.status === 'Submitted' ? 'Assign work' : 'Reassign' }}
             </button>
           }
-          @if (r.status === 'Assigned') {
+          @if (r.status === 'Pending' || r.status === 'Submitted' || r.status === 'Assigned') {
             <button type="button" class="btn btn-secondary" (click)="openProgressModal(r)">
               Mark In Progress
             </button>
           }
-          @if (r.status === 'Assigned' || r.status === 'In Progress') {
+          @if (r.status === 'Pending' || r.status === 'Submitted' || r.status === 'Assigned' || r.status === 'In Progress') {
             <button type="button" class="btn btn-primary" (click)="openResolveModal(r)">
               Record resolution
             </button>
@@ -240,19 +240,19 @@ export class ManagerMaintenanceComponent implements OnInit {
     {
       value: 'open',
       label: 'Open',
-      count: this.requests().filter((r) => r.status !== 'Resolved').length,
+      count: this.requests().filter((r) => r.status !== 'Completed' && r.status !== 'Resolved').length,
     },
     {
       value: 'resolved',
-      label: 'Resolved',
-      count: this.requests().filter((r) => r.status === 'Resolved').length,
+      label: 'Completed',
+      count: this.requests().filter((r) => r.status === 'Completed' || r.status === 'Resolved').length,
     },
   ]);
 
   protected readonly filteredRows = computed(() =>
     this.activeQueue() === 'open'
-      ? this.requests().filter((r) => r.status !== 'Resolved')
-      : this.requests().filter((r) => r.status === 'Resolved'),
+      ? this.requests().filter((r) => r.status !== 'Completed' && r.status !== 'Resolved')
+      : this.requests().filter((r) => r.status === 'Completed' || r.status === 'Resolved'),
   );
 
   protected readonly columns: readonly TableColumn<ManagerRequestRecord>[] = [

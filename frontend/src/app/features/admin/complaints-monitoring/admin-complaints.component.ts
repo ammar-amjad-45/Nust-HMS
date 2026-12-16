@@ -309,7 +309,7 @@ export class AdminComplaintsComponent implements OnInit {
    */
   protected readonly visibleRows = computed(() => {
     const items = this.rows();
-    if (!this.hasConfidentialAccess()) {
+    if (this.activeTab() === 'ordinary' || !this.hasConfidentialAccess()) {
       return items.filter((r) => !isConfidentialComplaint(r));
     }
     return items;

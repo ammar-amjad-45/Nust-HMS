@@ -23,16 +23,14 @@ import { StatusBadgeComponent } from '../../../shared/components/status-badge/st
 import { formatDisplayDate } from '../../../shared/utilities/date-format.util';
 
 const COMPLAINT_CATEGORIES = [
-  'Room',
-  'Mess',
-  'Cleanliness',
-  'Security',
-  'Internet',
-  'Staff conduct',
-  'Other',
+  { value: 'MESS_SERVICE', label: 'Mess service' },
+  { value: 'CLEANLINESS', label: 'Cleanliness' },
+  { value: 'AMENITIES', label: 'Room & Amenities' },
+  { value: 'STAFF_BEHAVIOUR', label: 'Staff behaviour' },
+  { value: 'OTHER', label: 'Other (Security / Internet / General)' },
 ] as const;
 
-const COMPLAINT_STATUSES = ['Submitted', 'In Progress', 'Under Review', 'Resolved'] as const;
+const COMPLAINT_STATUSES = ['Submitted', 'Under Review', 'Resolved', 'Closed'] as const;
 
 /**
  * Student Complaints & Feedback module (`/student/complaints`).
@@ -207,8 +205,8 @@ const COMPLAINT_STATUSES = ['Submitted', 'In Progress', 'Under Review', 'Resolve
                 [class.is-invalid]="!!fieldError('category')"
               >
                 <option value="">Select category</option>
-                @for (cat of categories; track cat) {
-                  <option [value]="cat">{{ cat }}</option>
+                @for (cat of categories; track cat.value) {
+                  <option [value]="cat.value">{{ cat.label }}</option>
                 }
               </select>
             </app-form-field>
@@ -321,8 +319,8 @@ export class StudentComplaintsComponent implements OnInit {
   protected readonly form = this.fb.nonNullable.group({
     route: ['hostel' as 'hostel' | 'manager', Validators.required],
     category: [''],
-    subject: ['', [Validators.required, Validators.maxLength(150)]],
-    description: ['', [Validators.required, Validators.maxLength(600)]],
+    subject: ['', [Validators.required, Validators.minLength(3), Validators.maxLength(200)]],
+    description: ['', [Validators.required, Validators.minLength(5), Validators.maxLength(2000)]],
   });
 
   protected readonly columns: readonly TableColumn<StudentRequestRecord>[] = [

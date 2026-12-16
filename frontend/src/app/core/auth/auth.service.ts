@@ -14,6 +14,7 @@ import {
   ApiErrorResponse,
   AuthUser,
   PortalType,
+  normalizeAuthUser,
   resolvePortalForUser,
 } from '../models/api.models';
 import {
@@ -111,7 +112,7 @@ export class AuthService {
 
     return this.api.post<LoginResponseData, LoginRequest>('auth/login', payload).pipe(
       map((res) => {
-        const user = res.data?.user;
+        const user = normalizeAuthUser(res.data?.user);
         if (!user) {
           return {
             ok: false,
@@ -153,7 +154,10 @@ export class AuthService {
             this.accessTokenSignal.set(res.data.accessToken);
           }
           if (res.data?.user) {
-            this.userSignal.set(res.data.user);
+            const normalizedUser = normalizeAuthUser(res.data.user);
+            if (normalizedUser) {
+              this.userSignal.set(normalizedUser);
+            }
           }
           return Boolean(this.userSignal() || res.data?.accessToken);
         }),
@@ -212,7 +216,7 @@ export class AuthService {
    * Direct state setters intended strictly for unit tests or verified session hydration.
    */
   setSessionUser(user: AuthUser | null, accessToken: string | null = null): void {
-    this.userSignal.set(user);
+    this.userSignal.set(user ? normalizeAuthUser(user) : null);
     this.accessTokenSignal.set(accessToken);
     this.sessionCheckedSignal.set(true);
   }

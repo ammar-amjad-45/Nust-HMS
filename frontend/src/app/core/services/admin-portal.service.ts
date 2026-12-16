@@ -3,9 +3,25 @@ import { catchError, firstValueFrom, map, of } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
 import {
   formatPkrDecimal,
+  mapAllocationsToMonitoringOverview,
+  mapAnnouncementDtoToManaged,
+  mapAttendanceToAdminOverview,
+  mapAuditLogDtoToEntry,
+  mapGeofenceDtoToSummary,
+  mapHostelSummaryToAdminRecord,
+  mapMessInvoicesToAdminOverview,
+  mapSystemConfigDtoToOverview,
   toContractPaymentChannel,
   toPktIsoTimestamp,
 } from '../mappers/contract-mappers';
+import {
+  mapAdminDashboardDto,
+  mapAdminReportDto,
+  mapClearanceDtoToAdminRow,
+  mapComplaintOrMaintToAdminRow,
+  mapFreezeDtoToManagerRecord,
+  mapLeaveDtoToAdminRow,
+} from '../mappers/portal-response-mappers';
 import {
   AdminAllocationMonitoringOverview,
   AdminAttendanceMonitoringOverview,
@@ -100,42 +116,79 @@ export class AdminPortalService {
   async getDashboardOverview(
     period?: string,
   ): Promise<AdminServiceResult<AdminDashboardOverview>> {
-    const res = await this.runGet<AdminDashboardOverview>(
-      'dashboard/admin',
-      period ? { period } : undefined,
-    );
-    if (res.ok && res.data && !this.auth.hasConfidentialAccess()) {
+    if (this.isPreviewModeOnly()) {
+      return this.previewBlocked<AdminDashboardOverview>();
+    }
+    const [dashRes, hostelsRes, annRes] = await Promise.all([
+      this.runGet<Record<string, unknown>>(
+        'dashboard/admin',
+        period ? { period } : undefined,
+      ),
+      this.runGet<readonly Record<string, unknown>[]>('hostels'),
+      this.runGet<readonly Record<string, unknown>[]>('announcements', { limit: 5 }),
+    ]);
+    if (!dashRes.ok || !dashRes.data) {
+      return dashRes as unknown as AdminServiceResult<AdminDashboardOverview>;
+    }
+    const hostelsRaw = hostelsRes.ok && Array.isArray(hostelsRes.data) ? hostelsRes.data : [];
+    const annRaw = annRes.ok && Array.isArray(annRes.data) ? annRes.data : [];
+    const mapped = mapAdminDashboardDto(dashRes.data, hostelsRaw, annRaw);
+    if (!this.auth.hasConfidentialAccess()) {
       return {
-        ...res,
+        ...dashRes,
         data: {
-          ...res.data,
-          recentAuditEntries: (res.data.recentAuditEntries ?? []).filter(
+          ...mapped,
+          recentAuditEntries: (mapped.recentAuditEntries ?? []).filter(
             (e) => !isConfidentialAuditEntry(e),
           ),
         },
       };
     }
-    return res;
+    return { ...dashRes, data: mapped };
   }
 
   // -------------------------------------------------------------------------
   // Hostel Management & Geofences (Contract 02 & Contract 03)
   // -------------------------------------------------------------------------
 
-  // Contract 02: GET /api/v1/hostels
-  getHostels(): Promise<AdminServiceResult<readonly AdminHostelRecord[]>> {
-    return this.runGet<readonly AdminHostelRecord[]>('hostels');
+  // Contract 02: GET /api/v1/hostels (+ Contract 03 geofence summary)
+  async getHostels(): Promise<AdminServiceResult<readonly AdminHostelRecord[]>> {
+    const res = await this.runGet<readonly Record<string, unknown>[]>('hostels');
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<readonly AdminHostelRecord[]>;
+    }
+    const mapped = res.data.map(mapHostelSummaryToAdminRecord);
+    const enriched = await Promise.all(
+      mapped.map(async (hostel) => {
+        const geoRes = await this.runGet<Record<string, unknown>>(
+          `hostels/${encodeURIComponent(hostel.id)}/geofence`,
+        );
+        if (geoRes.ok && geoRes.data) {
+          return { ...hostel, geofence: mapGeofenceDtoToSummary(geoRes.data) };
+        }
+        return hostel;
+      }),
+    );
+    return { ...res, data: enriched };
   }
 
   // Contract 02: POST /api/v1/hostels | PATCH /api/v1/hostels/:hostelId
-  saveHostel(payload: SaveHostelPayload): Promise<AdminServiceResult<AdminHostelRecord>> {
-    if (payload.id) {
-      return this.runPatch<AdminHostelRecord, SaveHostelPayload>(
-        `hostels/${encodeURIComponent(payload.id)}`,
-        payload,
-      );
+  async saveHostel(payload: SaveHostelPayload): Promise<AdminServiceResult<AdminHostelRecord>> {
+    const dto = {
+      name: payload.name.trim(),
+      code: payload.code.trim().toUpperCase(),
+      genderType: (payload.gender === 'Girls' ? 'FEMALE' : 'MALE') as 'MALE' | 'FEMALE',
+    };
+    const res = payload.id
+      ? await this.runPatch<Record<string, unknown>, typeof dto>(
+          `hostels/${encodeURIComponent(payload.id)}`,
+          dto,
+        )
+      : await this.runPost<Record<string, unknown>, typeof dto>('hostels', dto);
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<AdminHostelRecord>;
     }
-    return this.runPost<AdminHostelRecord, SaveHostelPayload>('hostels', payload);
+    return { ...res, data: mapHostelSummaryToAdminRecord(res.data) };
   }
 
   // Contract 03: PUT /api/v1/hostels/:hostelId/geofence (GeoJSON Polygon — Decision P2)
@@ -163,14 +216,18 @@ export class AdminPortalService {
   }
 
   // Contract 02: PATCH /api/v1/hostels/:hostelId
-  setHostelActive(
+  async setHostelActive(
     hostelId: string,
     active: boolean,
   ): Promise<AdminServiceResult<AdminHostelRecord>> {
-    return this.runPatch<AdminHostelRecord, { isActive: boolean }>(
+    const res = await this.runPatch<Record<string, unknown>, { isActive: boolean }>(
       `hostels/${encodeURIComponent(hostelId)}`,
       { isActive: active },
     );
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<AdminHostelRecord>;
+    }
+    return { ...res, data: mapHostelSummaryToAdminRecord(res.data) };
   }
 
   // -------------------------------------------------------------------------
@@ -273,20 +330,66 @@ export class AdminPortalService {
   // -------------------------------------------------------------------------
 
   // Contract 03: GET /api/v1/attendance?date=YYYY-MM-DD
-  getAttendanceMonitoring(
+  async getAttendanceMonitoring(
     date: string,
   ): Promise<AdminServiceResult<AdminAttendanceMonitoringOverview>> {
-    return this.runGet<AdminAttendanceMonitoringOverview>('attendance', { date });
+    if (this.isPreviewModeOnly()) {
+      return this.previewBlocked<AdminAttendanceMonitoringOverview>();
+    }
+    const [attRes, excRes, cfgRes] = await Promise.all([
+      this.runGet<readonly Record<string, unknown>[] | AdminAttendanceMonitoringOverview>(
+        'attendance',
+        { date, limit: 100 },
+      ),
+      this.runGet<readonly Record<string, unknown>[]>('attendance/exceptions', {
+        date,
+        limit: 100,
+      }),
+      this.runGet<Record<string, unknown>>('system-config/attendance'),
+    ]);
+    if (!attRes.ok || !attRes.data) {
+      return attRes as unknown as AdminServiceResult<AdminAttendanceMonitoringOverview>;
+    }
+    if (!Array.isArray(attRes.data) && 'byHostel' in attRes.data) {
+      return { ...attRes, data: attRes.data };
+    }
+    const exceptions = excRes.ok && Array.isArray(excRes.data) ? excRes.data : [];
+    const cfg = cfgRes.ok && cfgRes.data ? cfgRes.data : null;
+    return {
+      ...attRes,
+      data: mapAttendanceToAdminOverview(
+        attRes.data as readonly Record<string, unknown>[],
+        exceptions,
+        date,
+        cfg,
+      ),
+    };
   }
 
   // Contract 02: GET /api/v1/allocations
-  getAllocationMonitoring(): Promise<AdminServiceResult<AdminAllocationMonitoringOverview>> {
-    return this.runGet<AdminAllocationMonitoringOverview>('allocations');
+  async getAllocationMonitoring(): Promise<AdminServiceResult<AdminAllocationMonitoringOverview>> {
+    const res = await this.runGet<
+      readonly Record<string, unknown>[] | AdminAllocationMonitoringOverview
+    >('allocations', { limit: 100 });
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<AdminAllocationMonitoringOverview>;
+    }
+    if (!Array.isArray(res.data) && 'currentAllocations' in res.data) {
+      return { ...res, data: res.data };
+    }
+    return {
+      ...res,
+      data: mapAllocationsToMonitoringOverview(res.data as readonly Record<string, unknown>[]),
+    };
   }
 
   // Contract 04: GET /api/v1/leaves
-  getLeaveMonitoring(): Promise<AdminServiceResult<readonly AdminLeaveMonitoringRow[]>> {
-    return this.runGet<readonly AdminLeaveMonitoringRow[]>('leaves');
+  async getLeaveMonitoring(): Promise<AdminServiceResult<readonly AdminLeaveMonitoringRow[]>> {
+    const res = await this.runGet<readonly Record<string, unknown>[]>('leaves', { limit: 100 });
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<readonly AdminLeaveMonitoringRow[]>;
+    }
+    return { ...res, data: res.data.map(mapLeaveDtoToAdminRow) };
   }
 
   // -------------------------------------------------------------------------
@@ -297,44 +400,34 @@ export class AdminPortalService {
   async getMessBillingManagement(
     period?: string,
   ): Promise<AdminServiceResult<AdminMessBillingOverview>> {
+    if (this.isPreviewModeOnly()) {
+      return this.previewBlocked<AdminMessBillingOverview>();
+    }
     const [invRes, cfgRes] = await Promise.all([
-      this.runGet<AdminMessBillingOverview>(
+      this.runGet<readonly Record<string, unknown>[] | AdminMessBillingOverview>(
         'mess/invoices',
-        period ? { billingMonth: period } : undefined,
+        period ? { billingMonth: period, limit: 100 } : { limit: 100 },
       ),
       this.runGet<Record<string, unknown>>('mess/config'),
     ]);
     if (invRes.isPreviewUnavailable || cfgRes.isPreviewUnavailable) {
       return this.previewBlocked<AdminMessBillingOverview>();
     }
-    if (!invRes.ok) {
-      return invRes;
+    if (!invRes.ok || !invRes.data) {
+      return invRes as unknown as AdminServiceResult<AdminMessBillingOverview>;
     }
-    const base = invRes.data;
-    if (base && cfgRes.ok && cfgRes.data) {
-      const cfg = cfgRes.data;
-      return {
-        ...invRes,
-        data: {
-          ...base,
-          rules: {
-            ...base.rules,
-            currentRateAmountPkr: Number(cfg['monthlyRatePkr'] ?? base.rules?.currentRateAmountPkr ?? 0),
-            currentRateDays: Number(cfg['referenceDaysPerMonth'] ?? base.rules?.currentRateDays ?? 31),
-            maxMessOffDaysPerMonth: Number(
-              cfg['maxMessOffDaysPerMonth'] ?? base.rules?.maxMessOffDaysPerMonth ?? 12,
-            ),
-            invoiceDueDay: Number(cfg['defaultDueDayOfMonth'] ?? base.rules?.invoiceDueDay ?? 10),
-            lateFinesFinalized: Array.isArray(cfg['lateFineStages']) && cfg['lateFineStages'].length > 0,
-            lateFineMode: (cfg['lateFineMode'] as 'REPLACEMENT' | 'CUMULATIVE' | null) ?? null,
-            lateFineStages: Array.isArray(cfg['lateFineStages'])
-              ? (cfg['lateFineStages'] as AdminMessBillingOverview['rules']['lateFineStages'])
-              : [],
-          },
-        },
-      };
+    if (!Array.isArray(invRes.data) && 'rules' in invRes.data) {
+      return { ...invRes, data: invRes.data };
     }
-    return invRes;
+    const cfg = cfgRes.ok && cfgRes.data ? cfgRes.data : null;
+    return {
+      ...invRes,
+      data: mapMessInvoicesToAdminOverview(
+        invRes.data as readonly Record<string, unknown>[],
+        cfg,
+        period,
+      ),
+    };
   }
 
   // Contract 05: POST /api/v1/mess/invoices/:id/verify-payment (Accounts Department proxy)
@@ -419,63 +512,82 @@ export class AdminPortalService {
     }
 
     if (tab === 'maintenance') {
-      return this.runGet<readonly AdminComplaintRow[]>('maintenance');
+      const res = await this.runGet<readonly Record<string, unknown>[]>('maintenance');
+      if (!res.ok || !res.data) {
+        return res as unknown as AdminServiceResult<readonly AdminComplaintRow[]>;
+      }
+      return {
+        ...res,
+        data: res.data.map((r) => mapComplaintOrMaintToAdminRow(r, true)),
+      };
     }
 
-    const res = await this.runGet<readonly AdminComplaintRow[]>(
+    const res = await this.runGet<readonly Record<string, unknown>[]>(
       'complaints',
       tab === 'confidential' ? { category: 'ADMIN_GRIEVANCE' } : undefined,
     );
-    if (res.ok && res.data && !this.auth.hasConfidentialAccess()) {
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<readonly AdminComplaintRow[]>;
+    }
+    const mapped = res.data.map((r) => mapComplaintOrMaintToAdminRow(r, false));
+    if (tab === 'ordinary' || !this.auth.hasConfidentialAccess()) {
       return {
         ...res,
-        data: res.data.filter((r) => !isConfidentialComplaint(r)),
+        data: mapped.filter((r) => !isConfidentialComplaint(r)),
       };
     }
-    return res;
+    return { ...res, data: mapped };
   }
 
   // Contract 07: PATCH /api/v1/complaints/:id/status (`UNDER_REVIEW`)
-  addConfidentialInvestigationNote(
+  async addConfidentialInvestigationNote(
     payload: ConfidentialInvestigationNotePayload,
   ): Promise<AdminServiceResult<AdminComplaintRow>> {
     if (!this.auth.hasConfidentialAccess()) {
-      return Promise.resolve({
+      return {
         ok: false,
         data: null,
         error: 'Unauthorized to access confidential complaints.',
         isPreviewUnavailable: false,
-      });
+      };
     }
-    return this.runPatch<
-      AdminComplaintRow,
+    const res = await this.runPatch<
+      Record<string, unknown>,
       { status: 'UNDER_REVIEW'; resolutionRemarks: string }
     >(`complaints/${encodeURIComponent(payload.requestId)}/status`, {
       status: 'UNDER_REVIEW',
       resolutionRemarks: payload.note.trim(),
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<AdminComplaintRow>;
+    }
+    return { ...res, data: mapComplaintOrMaintToAdminRow(res.data, false) };
   }
 
   // Contract 07: PATCH /api/v1/complaints/:id/status (`RESOLVED`)
-  resolveConfidentialComplaint(
+  async resolveConfidentialComplaint(
     requestId: string,
     resolution: string,
   ): Promise<AdminServiceResult<AdminComplaintRow>> {
     if (!this.auth.hasConfidentialAccess()) {
-      return Promise.resolve({
+      return {
         ok: false,
         data: null,
         error: 'Unauthorized to resolve confidential complaints.',
         isPreviewUnavailable: false,
-      });
+      };
     }
-    return this.runPatch<
-      AdminComplaintRow,
+    const res = await this.runPatch<
+      Record<string, unknown>,
       { status: 'RESOLVED'; resolutionRemarks: string }
     >(`complaints/${encodeURIComponent(requestId)}/status`, {
       status: 'RESOLVED',
       resolutionRemarks: resolution.trim(),
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<AdminComplaintRow>;
+    }
+    return { ...res, data: mapComplaintOrMaintToAdminRow(res.data, false) };
   }
 
   // -------------------------------------------------------------------------
@@ -483,22 +595,30 @@ export class AdminPortalService {
   // -------------------------------------------------------------------------
 
   // Contract 08: GET /api/v1/semester-freezes
-  getSemesterFreezeApplications(): Promise<AdminServiceResult<readonly ManagerRequestRecord[]>> {
-    return this.runGet<readonly ManagerRequestRecord[]>('semester-freezes');
+  async getSemesterFreezeApplications(): Promise<AdminServiceResult<readonly ManagerRequestRecord[]>> {
+    const res = await this.runGet<readonly Record<string, unknown>[]>('semester-freezes');
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<readonly ManagerRequestRecord[]>;
+    }
+    return { ...res, data: res.data.map(mapFreezeDtoToManagerRecord) };
   }
 
   // Contract 08: PATCH /api/v1/semester-freezes/:id/final-decision
-  recordFreezeDecision(
+  async recordFreezeDecision(
     payload: RecordFreezeDecisionPayload,
   ): Promise<AdminServiceResult<ManagerRequestRecord>> {
-    return this.runPatch<
-      ManagerRequestRecord,
+    const res = await this.runPatch<
+      Record<string, unknown>,
       { decision: 'APPROVED' | 'REJECTED'; authorizedByName: string; remarks?: string }
     >(`semester-freezes/${encodeURIComponent(payload.requestId)}/final-decision`, {
       decision: payload.decision === 'Approved' ? 'APPROVED' : 'REJECTED',
       authorizedByName: payload.decisionMakerName.trim(),
       remarks: payload.remarks.trim() || undefined,
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<ManagerRequestRecord>;
+    }
+    return { ...res, data: mapFreezeDtoToManagerRecord(res.data) };
   }
 
   // -------------------------------------------------------------------------
@@ -506,23 +626,31 @@ export class AdminPortalService {
   // -------------------------------------------------------------------------
 
   // Contract 08: GET /api/v1/clearance
-  getClearanceMonitoring(): Promise<AdminServiceResult<readonly AdminClearanceRow[]>> {
-    return this.runGet<readonly AdminClearanceRow[]>('clearance');
+  async getClearanceMonitoring(): Promise<AdminServiceResult<readonly AdminClearanceRow[]>> {
+    const res = await this.runGet<readonly Record<string, unknown>[]>('clearance');
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<readonly AdminClearanceRow[]>;
+    }
+    return { ...res, data: res.data.map(mapClearanceDtoToAdminRow) };
   }
 
   // Contract 08: PATCH /api/v1/clearance/:id/mess-stage | PATCH /api/v1/clearance/:id/fee-stage
-  recordClearanceDepartmentDecision(
+  async recordClearanceDepartmentDecision(
     payload: RecordClearanceDeptDecisionPayload,
   ): Promise<AdminServiceResult<AdminClearanceRow>> {
     const stageSegment = payload.department === 'mess' ? 'mess-stage' : 'fee-stage';
-    return this.runPatch<
-      AdminClearanceRow,
+    const res = await this.runPatch<
+      Record<string, unknown>,
       { decision: 'CLEARED' | 'HOLD'; authorizedByName: string; remarks?: string }
     >(`clearance/${encodeURIComponent(payload.requestId)}/${stageSegment}`, {
       decision: payload.cleared ? 'CLEARED' : 'HOLD',
       authorizedByName: payload.decisionMakerName.trim(),
       remarks: payload.remarks.trim() || undefined,
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<AdminClearanceRow>;
+    }
+    return { ...res, data: mapClearanceDtoToAdminRow(res.data) };
   }
 
   // -------------------------------------------------------------------------
@@ -531,52 +659,87 @@ export class AdminPortalService {
 
   // Contract 08: GET /api/v1/reports/{occupancy,attendance,mess-billing,maintenance}
   // Other 4 tabs (`students`, `leave`, `complaints`, `clearance`) are pending backend contract (M12).
-  getReport(
+  async getReport(
     kind: AdminReportKind,
     hostelId?: string,
   ): Promise<AdminServiceResult<AdminReportResponse>> {
     const endpoint = CONTRACT_08_REPORT_PATHS[kind];
     if (!endpoint) {
       if (this.isPreviewModeOnly()) {
-        return Promise.resolve(this.previewBlocked<AdminReportResponse>());
+        return this.previewBlocked<AdminReportResponse>();
       }
-      return Promise.resolve({
+      return {
         ok: false,
         data: null,
         error: `The "${kind}" report endpoint is not yet included in Contracts 01–08.`,
         isPreviewUnavailable: false,
-      });
+      };
     }
-    return this.runGet<AdminReportResponse>(endpoint, {
+    const res = await this.runGet<Record<string, unknown>>(endpoint, {
       hostelId: hostelId || undefined,
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<AdminReportResponse>;
+    }
+    return { ...res, data: mapAdminReportDto(kind, res.data) };
   }
 
   // Contract 07: GET /api/v1/announcements
-  getAnnouncements(): Promise<AdminServiceResult<readonly ManagedAnnouncement[]>> {
-    return this.runGet<readonly ManagedAnnouncement[]>('announcements');
+  async getAnnouncements(): Promise<AdminServiceResult<readonly ManagedAnnouncement[]>> {
+    const res = await this.runGet<readonly Record<string, unknown>[]>('announcements');
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<readonly ManagedAnnouncement[]>;
+    }
+    return {
+      ...res,
+      data: res.data.map((a) => mapAnnouncementDtoToManaged(a, true)),
+    };
   }
 
   // Contract 07: POST /api/v1/announcements | PATCH /api/v1/announcements/:id
-  saveAnnouncement(
+  async saveAnnouncement(
     payload: SaveAnnouncementPayload,
   ): Promise<AdminServiceResult<ManagedAnnouncement>> {
+    const priority = payload.important ? ('IMPORTANT' as const) : ('NORMAL' as const);
+    const expiresAt = payload.expiresAt ? toPktIsoTimestamp(payload.expiresAt, '23:59:59') : undefined;
+    if (payload.id) {
+      const res = await this.runPatch<
+        Record<string, unknown>,
+        { title: string; body: string; priority: 'IMPORTANT' | 'NORMAL'; expiresAt?: string }
+      >(`announcements/${encodeURIComponent(payload.id)}`, {
+        title: payload.title.trim(),
+        body: payload.body.trim(),
+        priority,
+        expiresAt,
+      });
+      if (!res.ok || !res.data) {
+        return res as unknown as AdminServiceResult<ManagedAnnouncement>;
+      }
+      return { ...res, data: mapAnnouncementDtoToManaged(res.data, true) };
+    }
     const scope = payload.scope === 'university' ? 'UNIVERSITY_WIDE' : 'HOSTEL_SPECIFIC';
-    const body = {
+    const res = await this.runPost<
+      Record<string, unknown>,
+      {
+        title: string;
+        body: string;
+        scope: 'UNIVERSITY_WIDE' | 'HOSTEL_SPECIFIC';
+        hostelId?: string;
+        priority: 'IMPORTANT' | 'NORMAL';
+        expiresAt?: string;
+      }
+    >('announcements', {
       title: payload.title.trim(),
       body: payload.body.trim(),
       scope,
       hostelId: scope === 'HOSTEL_SPECIFIC' ? payload.hostelId || undefined : undefined,
-      priority: payload.important ? ('IMPORTANT' as const) : ('NORMAL' as const),
-      expiresAt: payload.expiresAt ? toPktIsoTimestamp(payload.expiresAt, '23:59:59') : undefined,
-    };
-    if (payload.id) {
-      return this.runPatch<ManagedAnnouncement, typeof body>(
-        `announcements/${encodeURIComponent(payload.id)}`,
-        body,
-      );
+      priority,
+      expiresAt,
+    });
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<ManagedAnnouncement>;
     }
-    return this.runPost<ManagedAnnouncement, typeof body>('announcements', body);
+    return { ...res, data: mapAnnouncementDtoToManaged(res.data, true) };
   }
 
   // Contract 07: PATCH /api/v1/announcements/:id { isActive: false } (no DELETE endpoint)
@@ -593,51 +756,18 @@ export class AdminPortalService {
     if (!res.ok || !res.data) {
       return res as unknown as AdminServiceResult<AdminSystemConfigOverview>;
     }
-    const raw = res.data;
-    if ('attendance' in raw && 'academicSession' in raw) {
-      return res as unknown as AdminServiceResult<AdminSystemConfigOverview>;
-    }
-    const mapped: AdminSystemConfigOverview = {
-      attendance: {
-        sessionStartPkt: String(raw['windowStartTime'] ?? '22:30'),
-        sessionEndPkt: String(raw['windowEndTime'] ?? '23:30'),
-        gpsAccuracyThresholdMeters: Number(raw['gpsAccuracyThresholdMeters'] ?? 50),
-        maxGpsAttemptsPerSubmission: Number(raw['maxGpsAttempts'] ?? 3),
-        managerRefreshSeconds: 30,
-      },
-      configuredHostelsCount: 0,
-      billingSummary: {
-        currentRateLabel: 'Configured in Mess & Billing',
-        maxMessOffDaysPerMonth: 12,
-        issueDay: 1,
-        dueDay: 10,
-        lateFinesFinalized: true,
-      },
-      academicSession: {
-        name: 'Current Academic Session',
-        startDate: '',
-        endDate: '',
-        delayedClearanceDays: 7,
-      },
-      notifications: {
-        inAppEnabled: true,
-        emailEnabled: false,
-        smsEnabled: false,
-      },
-      adminPermissions: [],
-    };
-    return { ...res, data: mapped };
+    return { ...res, data: mapSystemConfigDtoToOverview(res.data) };
   }
 
   // Contract 03: PATCH /api/v1/system-config/attendance (session/notifications pending backend contract)
-  updateSystemConfigSection(
+  async updateSystemConfigSection(
     section: 'attendance' | 'session' | 'notifications',
     values: Record<string, unknown>,
   ): Promise<AdminServiceResult<AdminSystemConfigOverview>> {
     if (section !== 'attendance') {
       return this.contract09Pending<AdminSystemConfigOverview>();
     }
-    return this.runPatch<AdminSystemConfigOverview, Record<string, unknown>>(
+    const res = await this.runPatch<Record<string, unknown>, Record<string, unknown>>(
       'system-config/attendance',
       {
         windowStartTime: values['sessionStartPkt'],
@@ -648,6 +778,10 @@ export class AdminPortalService {
         reason: 'Updated attendance policy via Admin System Configuration',
       },
     );
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<AdminSystemConfigOverview>;
+    }
+    return { ...res, data: mapSystemConfigDtoToOverview(res.data) };
   }
 
   // [Pending Contract 09] Per-admin confidential permission toggle reserved for Contract 09.
@@ -678,14 +812,18 @@ export class AdminPortalService {
 
   // Contract 02: GET /api/v1/audit-logs
   async getAuditLogs(): Promise<AdminServiceResult<readonly AdminAuditLogEntry[]>> {
-    const res = await this.runGet<readonly AdminAuditLogEntry[]>('audit-logs');
-    if (res.ok && res.data && !this.auth.hasConfidentialAccess()) {
+    const res = await this.runGet<readonly Record<string, unknown>[]>('audit-logs');
+    if (!res.ok || !res.data) {
+      return res as unknown as AdminServiceResult<readonly AdminAuditLogEntry[]>;
+    }
+    const mapped = res.data.map(mapAuditLogDtoToEntry);
+    if (!this.auth.hasConfidentialAccess()) {
       return {
         ...res,
-        data: res.data.filter((entry) => !isConfidentialAuditEntry(entry)),
+        data: mapped.filter((entry) => !isConfidentialAuditEntry(entry)),
       };
     }
-    return res;
+    return { ...res, data: mapped };
   }
 
   // -------------------------------------------------------------------------
