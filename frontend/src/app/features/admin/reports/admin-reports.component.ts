@@ -112,15 +112,6 @@ const REPORT_KINDS: readonly ReportKindOption[] = [
       />
     }
 
-    @if (!isContract08SupportedReport()) {
-      <app-alert-box
-        tone="warning"
-        title="Pending backend report endpoint"
-        message="Contracts 01–08 currently provide Occupancy, Attendance, Mess & Billing, and Maintenance reports. This report category is pending future backend contract delivery."
-        class="block mb-4"
-      />
-    }
-
     @if (loading()) {
       <app-loading-skeleton variant="table" />
     } @else if (error()) {
@@ -210,9 +201,6 @@ export class AdminReportsComponent implements OnInit {
   protected readonly hasConfidentialAccess = computed(() => this.auth.hasConfidentialAccess());
 
   protected readonly activeKind = signal<AdminReportKind>('students');
-  protected readonly isContract08SupportedReport = computed(() =>
-    ['occupancy', 'attendance', 'finance', 'maintenance'].includes(this.activeKind()),
-  );
   protected readonly selectedHostelId = signal<string>('');
   protected readonly hostels = signal<readonly AdminHostelRecord[]>([]);
   protected readonly loading = signal(false);

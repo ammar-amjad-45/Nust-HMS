@@ -114,9 +114,100 @@ describe('ManagerPortalService', () => {
     expect(reqRes.data?.length).toBe(1);
     expect(reqRes.data?.[0].id).toBe('CMP-1');
 
-    const actRes = await service.getHostelActivity();
+    const actPromise = service.getHostelActivity();
+    const actReq = httpMock.expectOne((r) => r.url.includes('audit-logs/hostel'));
+    expect(actReq.request.method).toBe('GET');
+    actReq.flush({
+      success: true,
+      message: 'OK',
+      data: [
+        {
+          id: 'log-1',
+          action: 'ROOM_BED_ALLOCATED',
+          entityType: 'room_allocations',
+          entityId: 'alloc-1234',
+          actorName: 'Manager',
+          actorRole: 'HOSTEL_MANAGER',
+          result: 'SUCCESS',
+          createdAt: '2026-12-17T00:00:00Z',
+        },
+        {
+          id: 'log-conf',
+          action: 'ADMIN_GRIEVANCE',
+          entityType: 'Complaint',
+          actorName: 'Admin',
+          actorRole: 'SYSTEM_ADMIN',
+          result: 'SUCCESS',
+          createdAt: '2026-12-17T00:01:00Z',
+        },
+      ],
+    });
+    const actRes = await actPromise;
     expect(actRes.ok).toBe(true);
-    expect(actRes.data).toEqual([]);
+    expect(actRes.data?.length).toBe(1);
+    expect(actRes.data?.[0].id).toBe('log-1');
+  });
+
+  it('wires Contract 09 hostel students list and ordinary profile correction decisions', async () => {
+    auth.setSessionUser({
+      id: 'm-1',
+      fullName: 'Hostel Manager',
+      username: 'mgr_test',
+      role: 'manager',
+      portal: 'manager',
+      assignedHostelId: 'H1',
+    });
+
+    const stuPromise = service.getHostelStudents();
+    const stuReq = httpMock.expectOne((r) => r.url.includes('/students'));
+    expect(stuReq.request.method).toBe('GET');
+    stuReq.flush({
+      success: true,
+      message: 'OK',
+      data: [
+        {
+          id: 's-1',
+          residencyStatus: 'ACTIVE',
+          personal: { fullName: 'Ahmed Raza', cmsId: '401001', gender: 'MALE' },
+          academic: { school: 'SEECS', degree: 'BS CS', semester: 6 },
+          hostel: {
+            hostelId: 'H1',
+            roomAllocation: { floorNumber: 1, roomNumber: '101', bedLabel: 'A' },
+          },
+        },
+      ],
+    });
+    const stuRes = await stuPromise;
+    expect(stuRes.ok).toBe(true);
+    expect(stuRes.data?.[0].cmsId).toBe('401001');
+    expect(stuRes.data?.[0].roomNumber).toBe('101');
+
+    const decPromise = service.decideRequest(
+      { requestId: 'pc-1', decision: 'Approved', remarks: 'Verified card' },
+      'profile',
+    );
+    const decReq = httpMock.expectOne(`${environment.apiBaseUrl}/profile-corrections/pc-1/decision`);
+    expect(decReq.request.method).toBe('PATCH');
+    expect(decReq.request.body).toEqual({ decision: 'APPROVED', remarks: 'Verified card' });
+    decReq.flush({
+      success: true,
+      message: 'OK',
+      data: {
+        id: 'pc-1',
+        fieldKey: 'phone',
+        fieldLabel: 'Phone number',
+        fieldCategory: 'ORDINARY',
+        requestedValue: '+92-300-7778899',
+        status: 'APPROVED',
+        student: { id: 's-1', cmsId: '401001', fullName: 'Ahmed Raza' },
+        hostel: { id: 'H1', name: 'Zakariya', code: 'ZAK' },
+        createdAt: '2026-12-17T00:00:00Z',
+        updatedAt: '2026-12-17T00:05:00Z',
+      },
+    });
+    const decRes = await decPromise;
+    expect(decRes.ok).toBe(true);
+    expect(decRes.data?.status).toBe('Approved');
   });
 
   it('submits manual verification with mandatory reason and in-person flag without GPS fields', async () => {

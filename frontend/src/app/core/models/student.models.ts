@@ -30,12 +30,14 @@ export interface StudentProfile {
   readonly gender?: string | null;
   readonly cnic?: string | null;
   readonly school?: string | null;
+  readonly department?: string | null;
   readonly program?: string | null;
   readonly semester?: number | null;
   readonly batch?: string | null;
   readonly email?: string | null;
   readonly phone?: string | null;
   readonly homeAddress?: string | null;
+  readonly permanentAddress?: string | null;
   readonly emergencyContactName?: string | null;
   readonly emergencyContactPhone?: string | null;
   readonly guardianName?: string | null;
@@ -85,15 +87,15 @@ export const PROFILE_CORRECTION_FIELDS: readonly ProfileCorrectionFieldDef[] = [
     reviewer: 'System Admin',
   },
   {
-    key: 'cnic',
-    label: 'CNIC / Identity number',
-    group: 'Personal',
+    key: 'school',
+    label: 'School',
+    group: 'Academic',
     category: 'sensitive',
     reviewer: 'System Admin',
   },
   {
-    key: 'school',
-    label: 'School',
+    key: 'department',
+    label: 'Department',
     group: 'Academic',
     category: 'sensitive',
     reviewer: 'System Admin',
@@ -129,21 +131,14 @@ export const PROFILE_CORRECTION_FIELDS: readonly ProfileCorrectionFieldDef[] = [
   },
   {
     key: 'homeAddress',
-    label: 'Home address',
+    label: 'Present / Home address',
     group: 'Contact',
     category: 'ordinary',
     reviewer: 'Hostel Manager',
   },
   {
-    key: 'emergencyContactName',
-    label: 'Emergency contact name',
-    group: 'Contact',
-    category: 'ordinary',
-    reviewer: 'Hostel Manager',
-  },
-  {
-    key: 'emergencyContactPhone',
-    label: 'Emergency contact phone',
+    key: 'permanentAddress',
+    label: 'Permanent address',
     group: 'Contact',
     category: 'ordinary',
     reviewer: 'Hostel Manager',
@@ -165,13 +160,6 @@ export const PROFILE_CORRECTION_FIELDS: readonly ProfileCorrectionFieldDef[] = [
   {
     key: 'guardianPhone',
     label: 'Guardian phone',
-    group: 'Guardian',
-    category: 'ordinary',
-    reviewer: 'Hostel Manager',
-  },
-  {
-    key: 'guardianAddress',
-    label: 'Guardian address',
     group: 'Guardian',
     category: 'ordinary',
     reviewer: 'Hostel Manager',

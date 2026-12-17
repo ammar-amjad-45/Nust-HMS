@@ -24,6 +24,7 @@ import {
   mapFreezeDtoToStudentRecord,
   mapLeaveDtoToStudentRecord,
   mapMaintenanceDtoToStudentRecord,
+  mapProfileCorrectionDtoToStudentRecord,
   mapRequestListByType,
   mapStudentDashboardDto,
   mapVehicleDtoToStudentRecord,
@@ -71,14 +72,8 @@ export interface StudentServiceResult<T> {
 const PREVIEW_UNAVAILABLE_MESSAGE =
   'Backend operations are unavailable in Development Preview mode.';
 
-const CONTRACT_09_PENDING_MESSAGE =
-  'This workflow is pending Backend Contract 09 and is not yet available on the server.';
-
 /**
- * Centralized API-ready service for all Student Portal operations aligned to Contracts 01–08.
- *
- * Contract 09 reserved (not invented):
- * - Profile Correction Requests (`submitProfileCorrection`)
+ * Centralized API-ready service for all Student Portal operations aligned to Contracts 01–09.
  *
  * Strict Development Preview rule:
  * - When `DevPreviewService.isActive()` and no real authenticated session exists,
@@ -128,19 +123,36 @@ export class StudentPortalService {
     return { ...res, data: mapStudentRoomDtoToUi(res.data) };
   }
 
-  // [Pending Contract 09] Student profile correction requests are reserved for Contract 09.
-  submitProfileCorrection(
-    _payload: CreateProfileCorrectionPayload,
+  // Contract 09: POST /api/v1/profile-corrections
+  async submitProfileCorrection(
+    payload: CreateProfileCorrectionPayload,
   ): Promise<StudentServiceResult<StudentRequestRecord>> {
-    if (this.isPreviewModeOnly()) {
-      return Promise.resolve(this.previewBlocked<StudentRequestRecord>());
+    if (payload.fieldKey === 'cmsId' || payload.fieldKey === 'cms_id') {
+      return {
+        ok: false,
+        data: null,
+        error: 'CMS ID is immutable and cannot be modified.',
+        isPreviewUnavailable: false,
+      };
     }
-    return Promise.resolve({
-      ok: false,
-      data: null,
-      error: CONTRACT_09_PENDING_MESSAGE,
-      isPreviewUnavailable: false,
+    const res = await this.runPost<
+      Record<string, unknown>,
+      {
+        fieldKey: string;
+        requestedValue: string;
+        reason: string;
+        attachmentUrls: readonly string[];
+      }
+    >('profile-corrections', {
+      fieldKey: payload.fieldKey,
+      requestedValue: payload.requestedValue.trim(),
+      reason: payload.reason.trim(),
+      attachmentUrls: [],
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as StudentServiceResult<StudentRequestRecord>;
+    }
+    return { ...res, data: mapProfileCorrectionDtoToStudentRecord(res.data) };
   }
 
   // -------------------------------------------------------------------------
@@ -378,13 +390,13 @@ export class StudentPortalService {
   }
 
   // -------------------------------------------------------------------------
-  // Student Requests (Contracts 04, 06, 07, 08)
+  // Student Requests (Contracts 04, 06, 07, 08, 09)
   // -------------------------------------------------------------------------
 
   async getMyRequests(
     type?: StudentRequestType,
   ): Promise<StudentServiceResult<readonly StudentRequestRecord[]>> {
-    const endpointMap: Partial<Record<StudentRequestType, string>> = {
+    const endpointMap: Record<StudentRequestType, string> = {
       leave: 'leaves/me',
       visitor: 'visitors/me',
       vehicle: 'vehicles/me',
@@ -392,15 +404,10 @@ export class StudentPortalService {
       complaint: 'complaints/me',
       freeze: 'semester-freezes/me',
       clearance: 'clearance/me',
+      correction: 'profile-corrections/me',
     };
-    if (type === 'correction') {
-      if (this.isPreviewModeOnly()) {
-        return this.previewBlocked<readonly StudentRequestRecord[]>();
-      }
-      return { ok: true, data: [], error: null, isPreviewUnavailable: false };
-    }
     if (type && endpointMap[type]) {
-      const res = await this.runGet<readonly Record<string, unknown>[]>(endpointMap[type]!);
+      const res = await this.runGet<readonly Record<string, unknown>[]>(endpointMap[type]);
       if (!res.ok || !res.data) {
         return res as unknown as StudentServiceResult<readonly StudentRequestRecord[]>;
       }

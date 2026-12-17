@@ -5,10 +5,12 @@ import {
   Contract01StudentProfileDto,
   mapAnnouncementDtoToManaged,
   mapAttendanceToManagerOverview,
+  mapAuditLogDtoToManagerActivity,
   mapContract01ProfileToUi,
   mapHostelStructureToOverview,
   mapMessInvoicesToManagerOverview,
   mapPendingAllocationsToOverview,
+  mapStudentDtoToManagerSummary,
   toPktIsoTimestamp,
 } from '../mappers/contract-mappers';
 import {
@@ -20,6 +22,7 @@ import {
   mapManagerDashboardDto,
   mapManagerReportsDto,
   mapManagerRequestListByType,
+  mapProfileCorrectionDtoToManagerRecord,
   mapVehicleDtoToManagerRecord,
   mapVisitorDtoToManagerRecord,
 } from '../mappers/portal-response-mappers';
@@ -65,19 +68,13 @@ export interface ManagerServiceResult<T> {
 const PREVIEW_UNAVAILABLE_MESSAGE =
   'Backend operations are unavailable in Development Preview mode.';
 
-const CONTRACT_09_PENDING_MESSAGE =
-  'This endpoint is pending Backend Contract 09 and is not yet available on the server.';
-
 /**
- * Centralized API-ready service for all Manager/Caretaker Portal operations aligned to Contracts 01–08.
+ * Centralized API-ready service for all Manager/Caretaker Portal operations aligned to Contracts 01–09.
  *
  * Security & integration guarantees:
  * - Backend enforces assigned-hostel authorization and unique active bed allocation on every endpoint.
  * - Confidential complaints against the Hostel Manager (`ADMIN_GRIEVANCE`) are excluded by the
  *   backend AND defensively stripped here before reaching any Manager UI surface.
- * - Contract 09 reserved (not invented):
- *   - Student list (`GET /students`), ordinary profile correction decisions, final Manager clearance
- *     confirmation, and dedicated Manager activity feed.
  * - In Development Preview mode (`DevPreviewService.isActive()` without an authenticated session),
  *   all methods return `{ ok: false, isPreviewUnavailable: true }` with zero HTTP requests fired.
  */
@@ -142,34 +139,45 @@ export class ManagerPortalService {
     };
   }
 
-  // [Pending Clarification — Person 2] No dedicated Manager activity endpoint exists in Contracts 01–08.
-  getHostelActivity(): Promise<ManagerServiceResult<readonly ManagerActivityEntry[]>> {
-    if (this.isPreviewModeOnly()) {
-      return Promise.resolve(this.previewBlocked<readonly ManagerActivityEntry[]>());
-    }
-    return Promise.resolve({
-      ok: true,
-      data: [],
-      error: null,
-      isPreviewUnavailable: false,
+  // Contract 09: GET /api/v1/audit-logs/hostel (assigned hostel only; confidential excluded)
+  async getHostelActivity(): Promise<ManagerServiceResult<readonly ManagerActivityEntry[]>> {
+    const res = await this.runGet<readonly Record<string, unknown>[]>('audit-logs/hostel', {
+      limit: 50,
     });
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<readonly ManagerActivityEntry[]>;
+    }
+    const filtered = res.data.filter((item) => {
+      const nv = item['newValues'] as Record<string, unknown> | null | undefined;
+      const pv = item['previousValues'] as Record<string, unknown> | null | undefined;
+      if (nv?.['isConfidentialAgainstManager'] === true || pv?.['isConfidentialAgainstManager'] === true) {
+        return false;
+      }
+      if (nv?.['category'] === 'ADMIN_GRIEVANCE' || pv?.['category'] === 'ADMIN_GRIEVANCE') {
+        return false;
+      }
+      return true;
+    });
+    return {
+      ...res,
+      data: this.stripConfidentialActivity(filtered.map(mapAuditLogDtoToManagerActivity)),
+    };
   }
 
   // -------------------------------------------------------------------------
-  // Student Management (Contract 01 `GET /students/:id`; list pending Contract 09)
+  // Student Management (Contract 09 `GET /students` + Contract 01 `GET /students/:id`)
   // -------------------------------------------------------------------------
 
-  // [Pending Contract 09] `GET /api/v1/students` list endpoint is reserved for Contract 09.
-  getHostelStudents(): Promise<ManagerServiceResult<readonly ManagerStudentSummary[]>> {
-    if (this.isPreviewModeOnly()) {
-      return Promise.resolve(this.previewBlocked<readonly ManagerStudentSummary[]>());
+  // Contract 09: GET /api/v1/students (strictly scoped to Manager assigned hostel; OPERATIONAL projection)
+  async getHostelStudents(): Promise<ManagerServiceResult<readonly ManagerStudentSummary[]>> {
+    const res = await this.runGet<readonly Record<string, unknown>[]>('students', { limit: 100 });
+    if (!res.ok || !res.data) {
+      return res as unknown as ManagerServiceResult<readonly ManagerStudentSummary[]>;
     }
-    return Promise.resolve({
-      ok: false,
-      data: null,
-      error: CONTRACT_09_PENDING_MESSAGE,
-      isPreviewUnavailable: false,
-    });
+    return {
+      ...res,
+      data: res.data.map(mapStudentDtoToManagerSummary),
+    };
   }
 
   // Contract 01: GET /api/v1/students/:id (`OPERATIONAL` projection — omits DOB & addresses, retains guardian)
@@ -391,7 +399,7 @@ export class ManagerPortalService {
   async getRequests(
     type: StudentRequestType,
   ): Promise<ManagerServiceResult<readonly ManagerRequestRecord[]>> {
-    const endpointMap: Partial<Record<StudentRequestType, string>> = {
+    const endpointMap: Record<StudentRequestType, string> = {
       leave: 'leaves',
       visitor: 'visitors',
       vehicle: 'vehicles',
@@ -399,23 +407,13 @@ export class ManagerPortalService {
       complaint: 'complaints',
       freeze: 'semester-freezes',
       clearance: 'clearance',
+      correction: 'profile-corrections',
     };
-    if (type === 'correction') {
-      if (this.isPreviewModeOnly()) {
-        return this.previewBlocked<readonly ManagerRequestRecord[]>();
-      }
-      return {
-        ok: false,
-        data: null,
-        error: CONTRACT_09_PENDING_MESSAGE,
-        isPreviewUnavailable: false,
-      };
-    }
     const endpoint = endpointMap[type];
-    if (!endpoint) {
-      return { ok: true, data: [], error: null, isPreviewUnavailable: false };
-    }
-    const res = await this.runGet<readonly Record<string, unknown>[]>(endpoint);
+    const res = await this.runGet<readonly Record<string, unknown>[]>(
+      endpoint,
+      type === 'correction' ? { fieldCategory: 'ORDINARY', limit: 100 } : undefined,
+    );
     if (!res.ok || !res.data) {
       return res as unknown as ManagerServiceResult<readonly ManagerRequestRecord[]>;
     }
@@ -431,23 +429,19 @@ export class ManagerPortalService {
     };
   }
 
-  // Contracts 04 & 06: PATCH /{leaves|visitors|vehicles}/:id/decision (profile corrections pending C09)
+  // Contracts 04, 06 & 09: PATCH /{leaves|visitors|vehicles|profile-corrections}/:id/decision
   async decideRequest(
     payload: StaffDecisionPayload,
     kind: 'leave' | 'visitor' | 'vehicle' | 'profile' = 'leave',
   ): Promise<ManagerServiceResult<ManagerRequestRecord>> {
-    if (kind === 'profile') {
-      if (this.isPreviewModeOnly()) {
-        return this.previewBlocked<ManagerRequestRecord>();
-      }
-      return {
-        ok: false,
-        data: null,
-        error: CONTRACT_09_PENDING_MESSAGE,
-        isPreviewUnavailable: false,
-      };
-    }
-    const resource = kind === 'leave' ? 'leaves' : kind === 'visitor' ? 'visitors' : 'vehicles';
+    const resource =
+      kind === 'leave'
+        ? 'leaves'
+        : kind === 'visitor'
+          ? 'visitors'
+          : kind === 'vehicle'
+            ? 'vehicles'
+            : 'profile-corrections';
     const res = await this.runPatch<
       Record<string, unknown>,
       { decision: 'APPROVED' | 'REJECTED'; remarks?: string }
@@ -465,7 +459,9 @@ export class ManagerPortalService {
           ? mapLeaveDtoToManagerRecord(res.data)
           : kind === 'visitor'
             ? mapVisitorDtoToManagerRecord(res.data)
-            : mapVehicleDtoToManagerRecord(res.data),
+            : kind === 'vehicle'
+              ? mapVehicleDtoToManagerRecord(res.data)
+              : mapProfileCorrectionDtoToManagerRecord(res.data),
     };
   }
 
@@ -604,8 +600,8 @@ export class ManagerPortalService {
     return { ...res, data: mapMaintenanceDtoToManagerRecord(res.data) };
   }
 
-  // Contract 08: PATCH /api/v1/semester-freezes/:id/manager-review
-  // Finalized policy: Manager ONLY forwards to DD Hostels (never rejects; server removal pending Contract 09).
+  // Contract 08 & 09: PATCH /api/v1/semester-freezes/:id/manager-review
+  // Finalized policy: Manager ONLY forwards to DD Hostels (rejection is restricted to DD Hostels).
   async forwardSemesterFreeze(
     payload: ForwardFreezePayload,
   ): Promise<ManagerServiceResult<ManagerRequestRecord>> {
@@ -646,21 +642,6 @@ export class ManagerPortalService {
       return res as unknown as ManagerServiceResult<ManagerRequestRecord>;
     }
     return { ...res, data: mapClearanceDtoToManagerRecord(res.data) };
-  }
-
-  // [Pending Contract 09] Manager final clearance confirmation endpoint is reserved for Contract 09.
-  completeFinalClearance(
-    _requestId: string,
-  ): Promise<ManagerServiceResult<ManagerRequestRecord>> {
-    if (this.isPreviewModeOnly()) {
-      return Promise.resolve(this.previewBlocked<ManagerRequestRecord>());
-    }
-    return Promise.resolve({
-      ok: false,
-      data: null,
-      error: CONTRACT_09_PENDING_MESSAGE,
-      isPreviewUnavailable: false,
-    });
   }
 
   // -------------------------------------------------------------------------
@@ -812,7 +793,7 @@ export class ManagerPortalService {
     entries: readonly ManagerActivityEntry[] | undefined,
   ): readonly ManagerActivityEntry[] {
     return (entries ?? []).filter(
-      (entry) => !/confidential|admin_grievance/i.test(`${entry.action} ${entry.recordRef}`),
+      (entry) => !/confidential|admin[\s_-]*grievance/i.test(`${entry.action} ${entry.recordRef}`),
     );
   }
 

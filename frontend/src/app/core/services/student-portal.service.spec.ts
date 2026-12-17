@@ -102,4 +102,76 @@ describe('StudentPortalService', () => {
     expect(res.ok).toBe(true);
     httpMock.expectNone(`${environment.apiBaseUrl}/notifications/ann-123/read`);
   });
+
+  it('rejects cmsId edits locally and wires Contract 09 profile correction submission & history', async () => {
+    auth.setSessionUser({
+      id: 'u-1',
+      fullName: 'Test Student',
+      username: '400001',
+      role: 'student',
+      portal: 'student',
+      studentId: 's-1',
+    });
+
+    const cmsBlocked = await service.submitProfileCorrection({
+      fieldKey: 'cmsId',
+      fieldLabel: 'CMS ID',
+      correctionCategory: 'sensitive',
+      assignedReviewer: 'System Admin',
+      currentValue: '400001',
+      requestedValue: '999999',
+      reason: 'Cannot change',
+      attachments: [],
+    });
+    expect(cmsBlocked.ok).toBe(false);
+    httpMock.expectNone(`${environment.apiBaseUrl}/profile-corrections`);
+
+    const submitPromise = service.submitProfileCorrection({
+      fieldKey: 'phone',
+      fieldLabel: 'Phone number',
+      correctionCategory: 'ordinary',
+      assignedReviewer: 'Hostel Manager',
+      currentValue: '+92-300-0000001',
+      requestedValue: '+92-300-7778899',
+      reason: 'Updated personal mobile number',
+      attachments: [],
+    });
+
+    const postReq = httpMock.expectOne(`${environment.apiBaseUrl}/profile-corrections`);
+    expect(postReq.request.method).toBe('POST');
+    expect(postReq.request.body).toEqual({
+      fieldKey: 'phone',
+      requestedValue: '+92-300-7778899',
+      reason: 'Updated personal mobile number',
+      attachmentUrls: [],
+    });
+    postReq.flush({
+      success: true,
+      message: 'Created',
+      data: {
+        id: 'pc-1',
+        referenceCode: 'PC-2026-0001',
+        fieldKey: 'phone',
+        fieldLabel: 'Phone number',
+        fieldCategory: 'ORDINARY',
+        currentValue: '+92-300-0000001',
+        requestedValue: '+92-300-7778899',
+        reason: 'Updated personal mobile number',
+        status: 'PENDING',
+        createdAt: '2026-12-17T00:00:00Z',
+        updatedAt: '2026-12-17T00:00:00Z',
+      },
+    });
+    const submitRes = await submitPromise;
+    expect(submitRes.ok).toBe(true);
+    expect(submitRes.data?.type).toBe('correction');
+    expect(submitRes.data?.correctionMeta?.assignedReviewer).toBe('Hostel Manager');
+
+    const listPromise = service.getMyRequests('correction');
+    const getReq = httpMock.expectOne(`${environment.apiBaseUrl}/profile-corrections/me`);
+    expect(getReq.request.method).toBe('GET');
+    getReq.flush({ success: true, message: 'OK', data: [] });
+    const listRes = await listPromise;
+    expect(listRes.ok).toBe(true);
+  });
 });

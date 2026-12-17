@@ -109,11 +109,7 @@ export function normalizeAuthUser(raw: unknown): AuthUser | null {
         : '';
 
   const confidentialFlag =
-    role === 'admin'
-      ? obj['confidentialComplaintsAuthorized'] === false
-        ? false
-        : true
-      : obj['confidentialComplaintsAuthorized'] === true;
+    role === 'admin' && obj['confidentialComplaintsAuthorized'] === true;
 
   return {
     id: String(obj['id'] ?? ''),
