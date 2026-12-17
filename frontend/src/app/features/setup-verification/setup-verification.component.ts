@@ -4,21 +4,18 @@ import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
 import { TagModule } from 'primeng/tag';
 import { environment } from '../../../environments/environment';
+import { BrandLogoComponent } from '../../shared/components/brand-logo/brand-logo.component';
 
 @Component({
   selector: 'app-setup-verification',
-  imports: [RouterLink, ButtonModule, CardModule, TagModule],
+  imports: [RouterLink, ButtonModule, CardModule, TagModule, BrandLogoComponent],
   template: `
     <div class="min-h-screen flex flex-col bg-[#F4F6F8]">
       <header class="h-16 bg-[#075580] text-white flex items-center justify-between px-4 md:px-6 shadow-xs">
-        <div class="flex items-center gap-3 min-w-0">
-          <img
-            [src]="env.logoAssetPath"
-            alt="NUST logo placeholder"
-            class="w-10 h-10 rounded-full bg-white/10 shrink-0"
-          />
+        <div class="flex items-center gap-2.5 min-w-0">
+          <app-brand-logo variant="navbar" />
           <span class="h-7 w-px bg-white/30" aria-hidden="true"></span>
-          <span class="text-lg font-semibold truncate">{{ env.appName }}</span>
+          <span class="text-lg font-semibold truncate whitespace-nowrap">{{ env.appName }}</span>
         </div>
         <p-tag value="Phase 2 Verified" severity="info" />
       </header>

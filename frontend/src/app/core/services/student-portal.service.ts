@@ -50,6 +50,7 @@ import {
   StudentAnnouncement,
   StudentAttendanceOverview,
   StudentDashboardOverview,
+  StudentHostelGeofence,
   StudentMonthlyAttendanceSummary,
   StudentNightAttendance,
   StudentProfile,
@@ -241,6 +242,54 @@ export class StudentPortalService {
       })),
     };
     return { ...res, data: mapped };
+  }
+
+  // Contract 03: GET /api/v1/hostels/:hostelId/geofence (Student own hostel only)
+  async getAssignedHostelGeofence(): Promise<StudentServiceResult<StudentHostelGeofence | null>> {
+    if (this.isPreviewModeOnly()) {
+      return this.previewBlocked<StudentHostelGeofence | null>();
+    }
+    const hostelId = this.auth.currentUser()?.assignedHostelId;
+    if (!hostelId) {
+      return {
+        ok: true,
+        data: null,
+        error: null,
+        isPreviewUnavailable: false,
+      };
+    }
+    const res = await this.runGet<Record<string, unknown>>(
+      `hostels/${encodeURIComponent(hostelId)}/geofence`,
+    );
+    if (!res.ok || !res.data) {
+      return {
+        ok: true,
+        data: null,
+        error: null,
+        isPreviewUnavailable: false,
+      };
+    }
+    const boundary = res.data['boundary'] as { type?: string; coordinates?: unknown } | undefined;
+    if (boundary?.type !== 'Polygon' || !Array.isArray(boundary.coordinates)) {
+      return {
+        ok: true,
+        data: null,
+        error: null,
+        isPreviewUnavailable: false,
+      };
+    }
+    return {
+      ok: true,
+      data: {
+        hostelId: String(res.data['hostelId'] ?? hostelId),
+        hostelName: String(res.data['hostelName'] ?? 'Assigned Hostel'),
+        hostelCode: String(res.data['hostelCode'] ?? ''),
+        isActive: Boolean(res.data['isActive'] ?? true),
+        coordinates: boundary.coordinates as readonly (readonly (readonly [number, number])[])[],
+      },
+      error: null,
+      isPreviewUnavailable: false,
+    };
   }
 
   // Contract 03: POST /api/v1/attendance/gps

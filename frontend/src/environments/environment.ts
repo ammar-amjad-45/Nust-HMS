@@ -7,7 +7,7 @@ export const environment: AppEnvironment = {
   appName: 'Hostel Management System',
   shortName: 'NUST HMS',
   apiBaseUrl: '/api/v1',
-  logoAssetPath: '/assets/images/nust-logo-placeholder.svg',
+  logoAssetPath: '/images/nust-logo.png',
   enableDevFixtures: false,
   enableDevPreview: false,
   breakpoints: {

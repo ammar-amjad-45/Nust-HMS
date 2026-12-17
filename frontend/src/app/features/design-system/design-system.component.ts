@@ -5,6 +5,7 @@ import { ConfirmDialogService } from '../../core/services/confirm-dialog.service
 import { ToastService } from '../../core/services/toast.service';
 import { AlertBoxComponent } from '../../shared/components/alert-box/alert-box.component';
 import { AppIconComponent } from '../../shared/components/app-icon/app-icon.component';
+import { BrandLogoComponent } from '../../shared/components/brand-logo/brand-logo.component';
 import { ALL_ICON_NAMES, IconName } from '../../shared/components/app-icon/icon-paths';
 import {
   AttendanceCardComponent,
@@ -54,6 +55,7 @@ interface StructuralRow {
   imports: [
     ReactiveFormsModule,
     AppIconComponent,
+    BrandLogoComponent,
     PageHeaderComponent,
     StatusBadgeComponent,
     AlertBoxComponent,
@@ -72,16 +74,10 @@ interface StructuralRow {
   template: `
     <div class="app">
       <header class="hdr">
-        <div class="hdr-l">
-          <div class="hdr-logo">
-            <img
-              [src]="env.logoAssetPath"
-              alt="NUST logo placeholder"
-              class="w-full h-full object-cover"
-            />
-          </div>
+        <div class="hdr-l flex items-center gap-2.5 min-w-0">
+          <app-brand-logo variant="navbar" />
           <span class="hdr-div" aria-hidden="true"></span>
-          <span class="hdr-title">
+          <span class="hdr-title whitespace-nowrap">
             <span class="full">{{ env.appName }}</span>
             <span class="short">{{ env.shortName }}</span>
           </span>

@@ -25,6 +25,18 @@ export interface GeolocationCaptureResult {
   readonly message: string;
 }
 
+export interface GeolocationPreviewResult {
+  readonly ok: boolean;
+  readonly latitude?: number;
+  readonly longitude?: number;
+  readonly accuracyMeters?: number;
+  readonly withinThreshold?: boolean;
+  readonly thresholdMeters: number;
+  readonly capturedAt: string;
+  readonly failureCode?: Exclude<GeolocationFailureCode, 'MAX_ATTEMPTS_EXCEEDED' | 'GPS_ACCURACY_TOO_LOW'>;
+  readonly message: string;
+}
+
 /**
  * On-demand browser Geolocation service for nightly student attendance.
  *
@@ -148,6 +160,86 @@ export class GeolocationService {
       };
     } catch (error: unknown) {
       return this.mapGeolocationError(error, maxAttempts, nowIso);
+    } finally {
+      this.locatingSignal.set(false);
+    }
+  }
+
+  /**
+   * Captures a single on-demand GPS reading for the student location preview map
+   * without consuming nightly attendance submission attempts.
+   */
+  async capturePreviewLocation(
+    options: { accuracyThresholdMeters?: number } = {},
+  ): Promise<GeolocationPreviewResult> {
+    const threshold = options.accuracyThresholdMeters ?? GPS_ACCURACY_THRESHOLD_METERS;
+    const nowIso = new Date().toISOString();
+
+    if (this.devPreview.isActive() && !this.auth.isAuthenticated()) {
+      return {
+        ok: false,
+        thresholdMeters: threshold,
+        capturedAt: nowIso,
+        failureCode: 'DEV_PREVIEW_BLOCKED',
+        message: 'Preview mode — live location is disabled.',
+      };
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      return {
+        ok: false,
+        thresholdMeters: threshold,
+        capturedAt: nowIso,
+        failureCode: 'UNSUPPORTED',
+        message: 'Location services are unavailable in this browser.',
+      };
+    }
+
+    this.locatingSignal.set(true);
+    try {
+      const position = await this.getCurrentPositionOnce();
+      const accuracy = Math.round(position.coords.accuracy);
+      const withinThreshold = accuracy <= threshold;
+      return {
+        ok: true,
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        accuracyMeters: accuracy,
+        withinThreshold,
+        thresholdMeters: threshold,
+        capturedAt: new Date(position.timestamp || Date.now()).toISOString(),
+        message: withinThreshold
+          ? `Within ${threshold} m target`
+          : 'Coarse accuracy — move near a window or corridor and retry',
+      };
+    } catch (error: unknown) {
+      const code = (error as { code?: number } | null)?.code;
+      if (code === 1) {
+        return {
+          ok: false,
+          thresholdMeters: threshold,
+          capturedAt: nowIso,
+          failureCode: 'PERMISSION_DENIED',
+          message:
+            'Location access is blocked. Click the site-settings/lock icon next to the browser address bar, allow Location for this site, and click Retry.',
+        };
+      }
+      if (code === 3) {
+        return {
+          ok: false,
+          thresholdMeters: threshold,
+          capturedAt: nowIso,
+          failureCode: 'GPS_TIMEOUT',
+          message: 'Location request timed out. Move near a window or corridor and retry.',
+        };
+      }
+      return {
+        ok: false,
+        thresholdMeters: threshold,
+        capturedAt: nowIso,
+        failureCode: 'OTHER',
+        message: 'Unable to determine your current location. Check device location services and retry.',
+      };
     } finally {
       this.locatingSignal.set(false);
     }

@@ -39,8 +39,7 @@
   .is-narrow .hdr-logo {
     width: 32px;
     height: 32px;
-    font-size: 7px;
-    line-height: 8px;
+    padding: 2px;
   }
 
   .is-narrow h1 {

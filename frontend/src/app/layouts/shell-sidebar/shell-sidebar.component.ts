@@ -5,10 +5,11 @@ import { AuthService } from '../../core/auth/auth.service';
 import { PortalNavGroup, ROLE_LABEL } from '../../core/models/navigation.models';
 import { DevPreviewService } from '../../core/services/dev-preview.service';
 import { AppIconComponent } from '../../shared/components/app-icon/app-icon.component';
+import { BrandLogoComponent } from '../../shared/components/brand-logo/brand-logo.component';
 
 @Component({
   selector: 'app-shell-sidebar',
-  imports: [RouterLink, RouterLinkActive, AppIconComponent],
+  imports: [RouterLink, RouterLinkActive, AppIconComponent, BrandLogoComponent],
   template: `
     <!-- Desktop / Laptop Persistent Collapsible Sidebar -->
     <nav class="side" id="side" aria-label="Main navigation">
@@ -56,7 +57,10 @@ import { AppIconComponent } from '../../shared/components/app-icon/app-icon.comp
       ></div>
       <aside class="drawer" role="dialog" aria-modal="true" aria-label="Navigation menu">
         <div class="drawer-head">
-          <strong>{{ env.shortName }}</strong>
+          <div class="flex items-center gap-2.5 min-w-0">
+            <app-brand-logo variant="navbar" />
+            <strong class="whitespace-nowrap">{{ env.shortName }}</strong>
+          </div>
           <button
             type="button"
             class="hdr-btn"

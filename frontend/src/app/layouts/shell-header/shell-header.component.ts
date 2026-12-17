@@ -24,6 +24,7 @@ import { NotificationService } from '../../core/services/notification.service';
 import { ToastService } from '../../core/services/toast.service';
 import { AppIconComponent } from '../../shared/components/app-icon/app-icon.component';
 import { IconName } from '../../shared/components/app-icon/icon-paths';
+import { BrandLogoComponent } from '../../shared/components/brand-logo/brand-logo.component';
 import { InitialsPipe } from '../../shared/pipes/initials.pipe';
 
 type OpenPopover = 'notif' | 'profile' | null;
@@ -38,10 +39,10 @@ const MAX_DROPDOWN_NOTIFICATIONS = 8;
 
 @Component({
   selector: 'app-shell-header',
-  imports: [RouterLink, AppIconComponent, InitialsPipe],
+  imports: [RouterLink, AppIconComponent, BrandLogoComponent, InitialsPipe],
   template: `
     <header class="hdr" id="hdr">
-      <div class="hdr-l">
+      <div class="hdr-l flex items-center gap-2.5 min-w-0">
         <button
           type="button"
           class="hdr-btn hdr-menu"
@@ -53,17 +54,11 @@ const MAX_DROPDOWN_NOTIFICATIONS = 8;
           <app-icon [name]="layout.isDrawer() ? 'menu' : 'panel'" />
         </button>
 
-        <div class="hdr-logo">
-          <img
-            [src]="env.logoAssetPath"
-            alt="NUST logo placeholder"
-            class="w-full h-full object-cover"
-          />
-        </div>
+        <app-brand-logo variant="navbar" />
 
         <span class="hdr-div" aria-hidden="true"></span>
 
-        <span class="hdr-title">
+        <span class="hdr-title whitespace-nowrap">
           <span class="full">{{ env.appName }}</span>
           <span class="short">{{ env.shortName }}</span>
         </span>

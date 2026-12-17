@@ -136,4 +136,41 @@ describe('GeolocationService (Finalized GPS Attendance Policy)', () => {
     expect(result.countedTowardsLimit).toBe(false);
     expect(service.submissionAttemptsUsed()).toBe(0);
   });
+
+  it('captures preview location without consuming submission attempts and blocks preview mode', async () => {
+    let called = false;
+    mockGeolocation(() => {
+      called = true;
+    });
+    devPreview.enterPreview('student');
+
+    const blocked = await service.capturePreviewLocation();
+    expect(blocked.ok).toBe(false);
+    expect(blocked.failureCode).toBe('DEV_PREVIEW_BLOCKED');
+    expect(called).toBe(false);
+
+    devPreview.clearPreview();
+    mockGeolocation((success) => {
+      success({
+        coords: {
+          latitude: 33.642,
+          longitude: 72.99,
+          accuracy: 75,
+          altitude: null,
+          altitudeAccuracy: null,
+          heading: null,
+          speed: null,
+          toJSON: () => ({}),
+        },
+        timestamp: Date.now(),
+        toJSON: () => ({}),
+      });
+    });
+
+    const coarse = await service.capturePreviewLocation();
+    expect(coarse.ok).toBe(true);
+    expect(coarse.withinThreshold).toBe(false);
+    expect(coarse.accuracyMeters).toBe(75);
+    expect(service.submissionAttemptsUsed()).toBe(0);
+  });
 });

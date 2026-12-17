@@ -19,6 +19,7 @@ import { LayoutService } from '../../../core/services/layout.service';
 import { AlertBoxComponent, AlertTone } from '../../../shared/components/alert-box/alert-box.component';
 import { AppIconComponent } from '../../../shared/components/app-icon/app-icon.component';
 import { IconName } from '../../../shared/components/app-icon/icon-paths';
+import { BrandLogoComponent } from '../../../shared/components/brand-logo/brand-logo.component';
 
 type BannerKind = LoginErrorKind | Exclude<SessionNoticeReason, null>;
 
@@ -62,20 +63,14 @@ const BANNER_MESSAGES: Readonly<Record<BannerKind, BannerConfig>> = {
  */
 @Component({
   selector: 'app-login',
-  imports: [ReactiveFormsModule, AppIconComponent, AlertBoxComponent],
+  imports: [ReactiveFormsModule, AppIconComponent, AlertBoxComponent, BrandLogoComponent],
   template: `
     <div class="login">
       <div class="login-bar" aria-hidden="true"></div>
       <main class="login-main" id="main">
         <div class="login-col">
           <div class="flex flex-col items-center gap-3 text-center">
-            <div class="login-logo">
-              <img
-                [src]="env.logoAssetPath"
-                alt="NUST logo placeholder"
-                class="w-full h-full object-cover"
-              />
-            </div>
+            <app-brand-logo variant="hero" />
             <div>
               <div
                 class="text-[12px] leading-4 font-semibold tracking-[0.06em]"

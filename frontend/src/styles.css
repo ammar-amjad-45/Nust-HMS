@@ -5,3 +5,17 @@
 @import './styles/responsive.css';
 @import './styles/interactions.css';
 @import './styles/primeng-overrides.css';
+
+/* Protect Leaflet map tiles, panes, markers, and vector overlays from Tailwind Preflight */
+.leaflet-container img,
+.leaflet-pane img,
+.leaflet-tile,
+.leaflet-marker-icon,
+.leaflet-marker-shadow {
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.leaflet-container svg {
+  max-width: none !important;
+}

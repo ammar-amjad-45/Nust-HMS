@@ -315,6 +315,22 @@ export interface SubmitAttendanceGpsPayload {
   readonly attemptNumber: number;
 }
 
+export interface AttendanceMapFix {
+  readonly latitude: number;
+  readonly longitude: number;
+  readonly accuracyMeters: number;
+  readonly capturedAt: string;
+}
+
+export interface StudentHostelGeofence {
+  readonly hostelId: string;
+  readonly hostelName: string;
+  readonly hostelCode: string;
+  readonly isActive: boolean;
+  /** Outer and optional inner GeoJSON Polygon rings in `[longitude, latitude]` order. */
+  readonly coordinates: readonly (readonly (readonly [number, number])[])[];
+}
+
 // ---------------------------------------------------------------------------
 // Mess & Billing (Backend-authoritative amounts; NO proof/screenshot uploads)
 // ---------------------------------------------------------------------------

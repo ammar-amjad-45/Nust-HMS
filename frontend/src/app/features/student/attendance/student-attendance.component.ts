@@ -3,9 +3,11 @@ import { breadcrumbsForModule } from '../../../core/models/navigation.models';
 import {
   AttendanceAttemptRecord,
   AttendanceExceptionReason,
+  AttendanceMapFix,
   StudentAttendanceCalendarDay,
   StudentAttendanceOverview,
   StudentAttendanceStatus,
+  StudentHostelGeofence,
   StudentMonthlyAttendanceSummary,
   StudentNightAttendance,
 } from '../../../core/models/student.models';
@@ -19,6 +21,7 @@ import { ToastService } from '../../../core/services/toast.service';
 import { AlertBoxComponent } from '../../../shared/components/alert-box/alert-box.component';
 import { AppIconComponent } from '../../../shared/components/app-icon/app-icon.component';
 import { AttendanceSessionState } from '../../../shared/components/attendance-card/attendance-card.component';
+import { AttendanceLocationMapComponent } from '../../../shared/components/attendance-location-map/attendance-location-map.component';
 import {
   DataTableComponent,
   TableColumn,
@@ -97,6 +100,7 @@ export const ATTENDANCE_STATUS_DOT_COLOR: Readonly<Record<StudentAttendanceStatu
     LoadingSkeletonComponent,
     ErrorStateComponent,
     InitialsPipe,
+    AttendanceLocationMapComponent,
   ],
   template: `
     <app-page-header
@@ -405,6 +409,14 @@ export const ATTENDANCE_STATUS_DOT_COLOR: Readonly<Record<StudentAttendanceStatu
 
           <!-- Aside Column -->
           <aside class="stack" style="gap: 20px">
+            <app-attendance-location-map
+              [previewMode]="previewUnavailable()"
+              [accuracyThresholdMeters]="accuracyThresholdMeters()"
+              [geofence]="hostelGeofence()"
+              [externalFix]="lastGpsFix()"
+              [externalPermissionBlocked]="externalPermissionBlocked()"
+            />
+
             <section class="card card-pad stack" aria-labelledby="att-gps-help-h">
               <h2 id="att-gps-help-h">If GPS fails</h2>
               <ol
@@ -472,6 +484,9 @@ export class StudentAttendanceComponent implements OnInit {
   protected readonly submittingGps = signal(false);
 
   protected readonly overview = signal<StudentAttendanceOverview | null>(null);
+  protected readonly hostelGeofence = signal<StudentHostelGeofence | null>(null);
+  protected readonly lastGpsFix = signal<AttendanceMapFix | null>(null);
+  protected readonly externalPermissionBlocked = signal(false);
   protected readonly selectedPeriod = signal<string>(this.currentPeriodIso);
   protected readonly monthlySummary = signal<StudentMonthlyAttendanceSummary | null>(null);
   protected readonly localAttempts = signal<readonly AttendanceAttemptRecord[]>([]);
@@ -719,9 +734,10 @@ export class StudentAttendanceComponent implements OnInit {
     this.previewUnavailable.set(false);
     this.gpsFeedback.set(null);
 
-    const [ovRes, calRes] = await Promise.all([
+    const [ovRes, calRes, geofenceRes] = await Promise.all([
       this.studentApi.getAttendanceOverview(),
       this.studentApi.getAttendanceCalendar(this.selectedPeriod()),
+      this.studentApi.getAssignedHostelGeofence(),
     ]);
 
     this.loading.set(false);
@@ -729,6 +745,7 @@ export class StudentAttendanceComponent implements OnInit {
     if (ovRes.isPreviewUnavailable || calRes.isPreviewUnavailable) {
       this.previewUnavailable.set(true);
       this.overview.set(null);
+      this.hostelGeofence.set(null);
       this.monthlySummary.set(null);
       return;
     }
@@ -739,6 +756,7 @@ export class StudentAttendanceComponent implements OnInit {
     }
 
     this.overview.set(ovRes.data);
+    this.hostelGeofence.set(geofenceRes.ok ? geofenceRes.data : null);
     this.geolocation.syncAttemptsUsed(ovRes.data?.tonight?.attemptsUsed ?? 0);
     this.monthlySummary.set(calRes.ok ? calRes.data : null);
   }
@@ -763,6 +781,7 @@ export class StudentAttendanceComponent implements OnInit {
 
   protected async onMarkAttendance(): Promise<void> {
     this.gpsFeedback.set(null);
+    this.externalPermissionBlocked.set(false);
 
     const capture = await this.geolocation.captureForAttendanceSubmission({
       accuracyThresholdMeters: this.accuracyThresholdMeters(),
@@ -776,6 +795,21 @@ export class StudentAttendanceComponent implements OnInit {
         message: capture.message,
       });
       return;
+    }
+
+    if (
+      capture.latitude != null &&
+      capture.longitude != null &&
+      capture.accuracyMeters != null
+    ) {
+      this.lastGpsFix.set({
+        latitude: capture.latitude,
+        longitude: capture.longitude,
+        accuracyMeters: capture.accuracyMeters,
+        capturedAt: capture.capturedAt,
+      });
+    } else if (capture.failureCode === 'PERMISSION_DENIED') {
+      this.externalPermissionBlocked.set(true);
     }
 
     if (!capture.ok || capture.latitude == null || capture.longitude == null || capture.accuracyMeters == null) {
