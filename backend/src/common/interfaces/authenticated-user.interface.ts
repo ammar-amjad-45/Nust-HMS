@@ -7,4 +7,5 @@ export interface AuthenticatedUser {
   staffTitle: StaffTitle | null;
   assignedHostelId: string | null;
   studentId: string | null;
+  confidentialComplaintsAuthorized?: boolean;
 }

@@ -649,8 +649,12 @@ export class DashboardService {
     };
   }
 
-  async getAdminDashboard(): Promise<AdminDashboardResponseDto> {
+  async getAdminDashboard(
+    currentUser?: AuthenticatedUser,
+  ): Promise<AdminDashboardResponseDto> {
     const todayPkt = getZonedDateAndMinutes('Asia/Karachi').dateStr;
+    const isConfidentialAuthorized =
+      currentUser?.confidentialComplaintsAuthorized === true;
 
     const [
       totalHostels,
@@ -693,15 +697,17 @@ export class DashboardService {
       this.attendanceRepo.find({ where: { attendanceDate: todayPkt } }),
       this.countUnresolvedAttendanceExceptions(todayPkt, null),
       this.invoiceRepo.find(),
-      this.complaintRepo.count({
-        where: {
-          isConfidentialAgainstManager: true,
-          status: In([
-            ComplaintStatus.SUBMITTED,
-            ComplaintStatus.UNDER_REVIEW,
-          ]),
-        },
-      }),
+      isConfidentialAuthorized
+        ? this.complaintRepo.count({
+            where: {
+              isConfidentialAgainstManager: true,
+              status: In([
+                ComplaintStatus.SUBMITTED,
+                ComplaintStatus.UNDER_REVIEW,
+              ]),
+            },
+          })
+        : Promise.resolve(0),
       this.freezeRepo.count({
         where: { status: SemesterFreezeStatus.FORWARDED_TO_DD_HOSTELS },
       }),
@@ -775,14 +781,23 @@ export class DashboardService {
         clearancesPendingMessStage,
         clearancesPendingFeeStage,
       },
-      recentAuditLogs: recentAuditLogs.map((log) => ({
-        id: log.id,
-        action: String(log.action),
-        entityType: log.entityType,
-        actorRole: log.actorRole ? String(log.actorRole) : null,
-        hostelId: log.hostelId,
-        createdAt: log.createdAt.toISOString(),
-      })),
+      recentAuditLogs: recentAuditLogs
+        .filter((log) => {
+          if (isConfidentialAuthorized) return true;
+          const nv = (log.newValues ?? {}) as Record<string, unknown>;
+          return !(
+            log.action === 'COMPLAINT_UPDATED' &&
+            nv.isConfidentialAgainstManager === true
+          );
+        })
+        .map((log) => ({
+          id: log.id,
+          action: String(log.action),
+          entityType: log.entityType,
+          actorRole: log.actorRole ? String(log.actorRole) : null,
+          hostelId: log.hostelId,
+          createdAt: log.createdAt.toISOString(),
+        })),
     };
   }
 

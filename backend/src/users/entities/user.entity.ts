@@ -56,6 +56,13 @@ export class User {
     })
     status: AccountStatus;
 
+    @Column({
+        name: 'confidential_complaints_authorized',
+        type: 'boolean',
+        default: false,
+    })
+    confidentialComplaintsAuthorized: boolean;
+
     @Column({ name: 'last_login_at', type: 'timestamptz', nullable: true })
     lastLoginAt: Date | null;
 

@@ -135,6 +135,7 @@ describe('Phase 6A — Confidential Complaints, Announcements & Notifications (e
         staffTitle: StaffTitle.ADMIN,
         assignedHostelId: null,
         status: AccountStatus.ACTIVE,
+        confidentialComplaintsAuthorized: true,
       }),
     );
 

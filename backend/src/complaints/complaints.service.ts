@@ -194,6 +194,17 @@ export class ComplaintsService {
         });
       }
       effectiveHostelId = currentUser.assignedHostelId;
+    } else if (
+      currentUser.role === UserRole.SYSTEM_ADMIN &&
+      currentUser.confidentialComplaintsAuthorized !== true &&
+      (query.confidentialOnly === true ||
+        query.category === ComplaintCategory.ADMIN_GRIEVANCE)
+    ) {
+      throw new ForbiddenException({
+        message:
+          'You are not authorized to access confidential administrative grievances',
+        code: 'FORBIDDEN',
+      });
     }
 
     const page = query.page ?? 1;
@@ -207,7 +218,11 @@ export class ComplaintsService {
       .leftJoinAndSelect('c.handledByUser', 'handledByUser')
       .orderBy('c.createdAt', 'DESC');
 
-    if (currentUser.role === UserRole.HOSTEL_MANAGER) {
+    if (
+      currentUser.role === UserRole.HOSTEL_MANAGER ||
+      (currentUser.role === UserRole.SYSTEM_ADMIN &&
+        currentUser.confidentialComplaintsAuthorized !== true)
+    ) {
       qb.andWhere('c.isConfidentialAgainstManager = false');
     } else if (query.confidentialOnly === true) {
       qb.andWhere('c.isConfidentialAgainstManager = true');
@@ -309,6 +324,17 @@ export class ComplaintsService {
       });
     }
 
+    if (
+      complaint.isConfidentialAgainstManager &&
+      currentUser.confidentialComplaintsAuthorized !== true
+    ) {
+      throw new ForbiddenException({
+        message:
+          'You are not authorized to access confidential administrative grievances',
+        code: 'FORBIDDEN',
+      });
+    }
+
     return toComplaintResponseDto(complaint);
   }
 
@@ -351,6 +377,15 @@ export class ComplaintsService {
             code: 'FORBIDDEN',
           });
         }
+      } else if (
+        complaint.isConfidentialAgainstManager &&
+        currentUser.confidentialComplaintsAuthorized !== true
+      ) {
+        throw new ForbiddenException({
+          message:
+            'You are not authorized to update confidential administrative grievances',
+          code: 'FORBIDDEN',
+        });
       }
 
       const previousStatus = complaint.status;

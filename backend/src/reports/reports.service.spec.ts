@@ -12,7 +12,11 @@ import {
   UserRole,
 } from '../common/constants/enums';
 import { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
+import { ClearanceRequest } from '../clearance/entities/clearance-request.entity';
+import { SemesterFreezeRequest } from '../clearance/entities/semester-freeze-request.entity';
+import { Complaint } from '../complaints/entities/complaint.entity';
 import { Hostel } from '../hostels/entities/hostel.entity';
+import { LeaveRequest } from '../leaves/entities/leave-request.entity';
 import { MaintenanceRequest } from '../maintenance/entities/maintenance-request.entity';
 import { MessInvoice } from '../mess/entities/mess-invoice.entity';
 import { Bed } from '../rooms/entities/bed.entity';
@@ -58,6 +62,10 @@ describe('ReportsService', () => {
   const mockCorrRepo = makeMockRepo();
   const mockInvoiceRepo = makeMockRepo();
   const mockMaintRepo = makeMockRepo();
+  const mockLeaveRepo = makeMockRepo();
+  const mockComplaintRepo = makeMockRepo();
+  const mockClearanceRepo = makeMockRepo();
+  const mockFreezeRepo = makeMockRepo();
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -85,6 +93,22 @@ describe('ReportsService', () => {
         {
           provide: getRepositoryToken(MaintenanceRequest),
           useValue: mockMaintRepo,
+        },
+        {
+          provide: getRepositoryToken(LeaveRequest),
+          useValue: mockLeaveRepo,
+        },
+        {
+          provide: getRepositoryToken(Complaint),
+          useValue: mockComplaintRepo,
+        },
+        {
+          provide: getRepositoryToken(ClearanceRequest),
+          useValue: mockClearanceRepo,
+        },
+        {
+          provide: getRepositoryToken(SemesterFreezeRequest),
+          useValue: mockFreezeRepo,
         },
       ],
     }).compile();

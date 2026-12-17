@@ -47,10 +47,10 @@ export class DashboardController {
   @Roles(UserRole.SYSTEM_ADMIN)
   @ApiOperation({
     summary:
-      'University-wide System Admin dashboard (all hostels, confidential grievances queue, DD Hostels / Mess / Fee queues, recent audit logs)',
+      'University-wide System Admin dashboard (all hostels, confidential grievances queue if authorized, DD Hostels / Mess / Fee queues, recent audit logs)',
   })
-  async getAdminDashboard() {
-    const data = await this.dashboardService.getAdminDashboard();
+  async getAdminDashboard(@CurrentUser() currentUser: AuthenticatedUser) {
+    const data = await this.dashboardService.getAdminDashboard(currentUser);
     return {
       message: 'Admin dashboard retrieved successfully',
       data,

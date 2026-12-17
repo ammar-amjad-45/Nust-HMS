@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   UnauthorizedException,
@@ -9,8 +10,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { DataSource, IsNull, Repository } from 'typeorm';
+import { AuditService } from '../audit/audit.service';
 import {
   AccountStatus,
+  AuditAction,
   PortalRoute,
   StaffTitle,
   UserRole,
@@ -18,6 +21,7 @@ import {
 import { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
 import { Student } from '../students/entities/student.entity';
 import { User } from '../users/entities/user.entity';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshToken } from './entities/refresh-token.entity';
 
@@ -30,6 +34,7 @@ export interface AuthUserSummary {
   staffTitle: StaffTitle | null;
   assignedHostelId: string | null;
   studentId: string | null;
+  confidentialComplaintsAuthorized: boolean;
 }
 
 export interface AuthSessionResponse {
@@ -56,6 +61,7 @@ export class AuthService {
     private readonly dataSource: DataSource,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly auditService: AuditService,
   ) {}
 
   async login(dto: LoginDto): Promise<AuthTokenResult> {
@@ -212,6 +218,70 @@ export class AuthService {
     );
   }
 
+  async changePassword(
+    dto: ChangePasswordDto,
+    currentUser: AuthenticatedUser,
+  ): Promise<{ changedAt: string; sessionsRevoked: boolean }> {
+    const user = await this.userRepo.findOne({
+      where: { id: currentUser.sub },
+    });
+
+    if (!user || user.status !== AccountStatus.ACTIVE) {
+      throw new ForbiddenException({
+        message: 'Your account is currently inactive or suspended',
+        code: 'ACCOUNT_INACTIVE',
+      });
+    }
+
+    const matchesCurrent = await bcrypt.compare(
+      dto.currentPassword,
+      user.passwordHash,
+    );
+    if (!matchesCurrent) {
+      throw new UnauthorizedException({
+        message: 'Current password is incorrect',
+        code: 'INVALID_CURRENT_PASSWORD',
+      });
+    }
+
+    if (dto.currentPassword === dto.newPassword) {
+      throw new BadRequestException({
+        message: 'New password must be different from your current password',
+        code: 'SAME_PASSWORD_NOT_ALLOWED',
+      });
+    }
+
+    const newHash = await bcrypt.hash(dto.newPassword, 12);
+    const now = new Date();
+
+    await this.dataSource.transaction(async (manager) => {
+      await manager.update(User, { id: user.id }, { passwordHash: newHash });
+      await manager.update(
+        RefreshToken,
+        { userId: user.id, revokedAt: IsNull() },
+        { revokedAt: now },
+      );
+
+      await this.auditService.record(
+        {
+          actorUserId: user.id,
+          actorRole: user.role,
+          action: AuditAction.PASSWORD_CHANGED,
+          entityType: 'users',
+          entityId: user.id,
+          hostelId: user.assignedHostelId,
+          newValues: { sessionsRevoked: true },
+        },
+        manager,
+      );
+    });
+
+    return {
+      changedAt: now.toISOString(),
+      sessionsRevoked: true,
+    };
+  }
+
   private async buildSessionResponse(user: User): Promise<AuthSessionResponse> {
     let studentId: string | null = null;
     if (user.role === UserRole.STUDENT) {
@@ -222,6 +292,11 @@ export class AuthService {
       studentId = student?.id ?? null;
     }
 
+    const confidentialComplaintsAuthorized =
+      user.role === UserRole.SYSTEM_ADMIN
+        ? Boolean(user.confidentialComplaintsAuthorized)
+        : false;
+
     const expiresInSeconds = this.getAccessExpiresInSeconds();
     const payload: AuthenticatedUser = {
       sub: user.id,
@@ -230,6 +305,7 @@ export class AuthService {
       staffTitle: user.staffTitle,
       assignedHostelId: user.assignedHostelId,
       studentId,
+      confidentialComplaintsAuthorized,
     };
 
     const accessToken = await this.jwtService.signAsync(payload, {
@@ -249,6 +325,7 @@ export class AuthService {
         staffTitle: user.staffTitle,
         assignedHostelId: user.assignedHostelId,
         studentId,
+        confidentialComplaintsAuthorized,
       },
     };
   }

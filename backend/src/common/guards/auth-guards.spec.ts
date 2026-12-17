@@ -83,6 +83,7 @@ describe('JwtAuthGuard & RolesGuard', () => {
         staffTitle: null,
         assignedHostelId: 'h1',
         studentId: 's1',
+        confidentialComplaintsAuthorized: false,
       });
     });
   });

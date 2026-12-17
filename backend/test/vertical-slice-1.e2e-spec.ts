@@ -330,6 +330,7 @@ describe('Vertical Slice #1 — Auth & Student Profile (e2e)', () => {
             staffTitle: null,
             assignedHostelId: fixtures.hostelZak.id,
             studentId: fixtures.studentA.id,
+            confidentialComplaintsAuthorized: false,
           },
         },
       });

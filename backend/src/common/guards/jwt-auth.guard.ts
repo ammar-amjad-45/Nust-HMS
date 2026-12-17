@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
+import { UserRole } from '../constants/enums';
 import { AuthenticatedUser } from '../interfaces/authenticated-user.interface';
 
 @Injectable()
@@ -44,6 +45,10 @@ export class JwtAuthGuard implements CanActivate {
         staffTitle: payload.staffTitle ?? null,
         assignedHostelId: payload.assignedHostelId ?? null,
         studentId: payload.studentId ?? null,
+        confidentialComplaintsAuthorized:
+          payload.role === UserRole.SYSTEM_ADMIN
+            ? Boolean(payload.confidentialComplaintsAuthorized)
+            : false,
       };
       return true;
     } catch {

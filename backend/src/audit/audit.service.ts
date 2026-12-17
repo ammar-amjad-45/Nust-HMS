@@ -1,11 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, Repository } from 'typeorm';
+import { EntityManager, Repository, SelectQueryBuilder } from 'typeorm';
 import {
   AuditAction,
   AuditResult,
   UserRole,
 } from '../common/constants/enums';
+import { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
 import {
   AuditLogResponseDto,
   toAuditLogResponseDto,
@@ -64,14 +65,54 @@ export class AuditService {
     return repo.save(log);
   }
 
-  async findAll(query: QueryAuditLogsDto): Promise<PaginatedAuditLogsResult> {
+  async findAll(
+    query: QueryAuditLogsDto,
+    currentUser?: AuthenticatedUser,
+  ): Promise<PaginatedAuditLogsResult> {
+    const excludeConfidential =
+      currentUser?.confidentialComplaintsAuthorized !== true;
+    return this.executeAuditQuery(query, query.hostelId, excludeConfidential);
+  }
+
+  async findHostelActivity(
+    query: QueryAuditLogsDto,
+    currentUser: AuthenticatedUser,
+  ): Promise<PaginatedAuditLogsResult> {
+    if (!currentUser.assignedHostelId) {
+      throw new ForbiddenException({
+        message: 'No hostel assigned to this staff account',
+        code: 'FORBIDDEN',
+      });
+    }
+    if (query.hostelId && query.hostelId !== currentUser.assignedHostelId) {
+      throw new ForbiddenException({
+        message: 'You can only view activity logs for your assigned hostel',
+        code: 'FORBIDDEN',
+      });
+    }
+
+    return this.executeAuditQuery(query, currentUser.assignedHostelId, true);
+  }
+
+  private async executeAuditQuery(
+    query: QueryAuditLogsDto,
+    effectiveHostelId: string | undefined,
+    excludeConfidential: boolean,
+  ): Promise<PaginatedAuditLogsResult> {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
 
-    const qb = this.auditLogRepo
+    const qb: SelectQueryBuilder<AuditLog> = this.auditLogRepo
       .createQueryBuilder('audit')
       .leftJoinAndSelect('audit.actorUser', 'actorUser')
       .leftJoinAndSelect('audit.hostel', 'hostel');
+
+    if (excludeConfidential) {
+      qb.andWhere(
+        `NOT (audit.action = :complaintAction AND COALESCE(audit.new_values->>'isConfidentialAgainstManager', 'false') = 'true')`,
+        { complaintAction: AuditAction.COMPLAINT_UPDATED },
+      );
+    }
 
     if (query.actorUserId) {
       qb.andWhere('audit.actorUserId = :actorUserId', {
@@ -85,9 +126,9 @@ export class AuditService {
       });
     }
 
-    if (query.hostelId) {
+    if (effectiveHostelId) {
       qb.andWhere('audit.hostelId = :hostelId', {
-        hostelId: query.hostelId,
+        hostelId: effectiveHostelId,
       });
     }
 

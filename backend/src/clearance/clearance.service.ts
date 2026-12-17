@@ -440,10 +440,7 @@ export class ClearanceService {
       }
 
       const previousStatus = req.status;
-      const nextStatus =
-        dto.action === 'FORWARD_TO_DD_HOSTELS'
-          ? SemesterFreezeStatus.FORWARDED_TO_DD_HOSTELS
-          : SemesterFreezeStatus.REJECTED;
+      const nextStatus = SemesterFreezeStatus.FORWARDED_TO_DD_HOSTELS;
 
       req.status = nextStatus;
       req.managerReviewedByUserId = currentUser.sub;
@@ -476,9 +473,7 @@ export class ClearanceService {
             type: NotificationType.CLEARANCE,
             title: `Semester Freeze ${req.referenceCode} Reviewed`,
             message:
-              nextStatus === SemesterFreezeStatus.FORWARDED_TO_DD_HOSTELS
-                ? `Your semester freeze request has been forwarded to DD Hostels by the Hostel Manager.`
-                : `Your semester freeze request was rejected by the Hostel Manager: ${dto.remarks}`,
+              'Your semester freeze request has been forwarded to DD Hostels by the Hostel Manager.',
             referenceType: 'SemesterFreezeRequest',
             referenceId: req.id,
           },
