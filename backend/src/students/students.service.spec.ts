@@ -118,11 +118,18 @@ describe('StudentsService', () => {
       find: jest.fn().mockResolvedValue([]),
     };
     userRepo = { find: jest.fn().mockResolvedValue([]) };
+    const dataSource = {
+      transaction: jest.fn(),
+      getRepository: jest.fn(),
+    };
+    const auditService = { record: jest.fn().mockResolvedValue({}) };
 
     service = new StudentsService(
       studentRepo as any,
       allocationRepo as any,
       userRepo as any,
+      dataSource as any,
+      auditService as any,
     );
   });
 

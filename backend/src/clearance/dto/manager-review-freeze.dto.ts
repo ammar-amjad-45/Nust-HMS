@@ -10,13 +10,14 @@ import {
 
 export class ManagerReviewFreezeDto {
   @ApiProperty({
-    enum: ['FORWARD_TO_DD_HOSTELS', 'REJECT'],
+    enum: ['FORWARD_TO_DD_HOSTELS'],
     example: 'FORWARD_TO_DD_HOSTELS',
   })
-  @IsIn(['FORWARD_TO_DD_HOSTELS', 'REJECT'], {
-    message: 'action must be FORWARD_TO_DD_HOSTELS or REJECT',
+  @IsIn(['FORWARD_TO_DD_HOSTELS'], {
+    message:
+      'Hostel Managers can only set action to FORWARD_TO_DD_HOSTELS; rejection rests exclusively with DD Hostels',
   })
-  action: 'FORWARD_TO_DD_HOSTELS' | 'REJECT';
+  action: 'FORWARD_TO_DD_HOSTELS';
 
   @ApiProperty({
     description: 'Mandatory Hostel Manager review remarks',

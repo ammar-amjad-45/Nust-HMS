@@ -99,4 +99,80 @@ export class ReportsController {
       data,
     };
   }
+
+  @Get('students')
+  @Roles(UserRole.SYSTEM_ADMIN, UserRole.HOSTEL_MANAGER)
+  @ApiOperation({
+    summary:
+      'Student directory breakdown by residency status, gender, school, and hostel (role scoped)',
+  })
+  async getStudentsReport(
+    @Query() query: QueryOccupancyReportDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    const data = await this.reportsService.getStudentsReport(
+      query,
+      currentUser,
+    );
+    return {
+      message: 'Students report retrieved successfully',
+      data,
+    };
+  }
+
+  @Get('leave')
+  @Roles(UserRole.SYSTEM_ADMIN, UserRole.HOSTEL_MANAGER)
+  @ApiOperation({
+    summary:
+      'Leave and out-pass activity report with overdue and early return counts',
+  })
+  async getLeaveReport(
+    @Query() query: QueryDateRangeReportDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    const data = await this.reportsService.getLeaveReport(query, currentUser);
+    return {
+      message: 'Leave report retrieved successfully',
+      data,
+    };
+  }
+
+  @Get('complaints')
+  @Roles(UserRole.SYSTEM_ADMIN, UserRole.HOSTEL_MANAGER)
+  @ApiOperation({
+    summary:
+      'Complaints report (excludes confidential ADMIN_GRIEVANCE records for Managers and unauthorized Admins)',
+  })
+  async getComplaintsReport(
+    @Query() query: QueryDateRangeReportDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    const data = await this.reportsService.getComplaintsReport(
+      query,
+      currentUser,
+    );
+    return {
+      message: 'Complaints report retrieved successfully',
+      data,
+    };
+  }
+
+  @Get('clearance')
+  @Roles(UserRole.SYSTEM_ADMIN, UserRole.HOSTEL_MANAGER)
+  @ApiOperation({
+    summary: 'Final clearance and semester freeze summary report',
+  })
+  async getClearanceReport(
+    @Query() query: QueryOccupancyReportDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    const data = await this.reportsService.getClearanceReport(
+      query,
+      currentUser,
+    );
+    return {
+      message: 'Clearance report retrieved successfully',
+      data,
+    };
+  }
 }

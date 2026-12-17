@@ -1,4 +1,13 @@
-import { MaintenanceCategory } from '../../common/constants/enums';
+import {
+  ClearanceStatus,
+  ComplaintCategory,
+  ComplaintStatus,
+  Gender,
+  LeaveStatus,
+  MaintenanceCategory,
+  ResidencyStatus,
+  SemesterFreezeStatus,
+} from '../../common/constants/enums';
 
 export interface HostelOccupancySummaryDto {
   hostelId: string;
@@ -109,4 +118,53 @@ export interface MaintenanceReportResponseDto {
   reopenedTotalCount: number;
   averageResolutionHours: number | null;
   byCategory: MaintenanceCategoryBreakdownDto[];
+}
+
+export interface StudentsReportResponseDto {
+  hostelId: string | null;
+  totalStudents: number;
+  byResidencyStatus: Record<ResidencyStatus, number>;
+  byGender: Record<Gender, number>;
+  byHostel: Array<{
+    hostelId: string | null;
+    hostelName: string;
+    hostelCode: string | null;
+    totalStudents: number;
+    activeStudents: number;
+    pendingAllocationCount: number;
+    frozenCount: number;
+    clearedCount: number;
+  }>;
+  topSchools: Array<{ school: string; count: number }>;
+}
+
+export interface LeaveReportResponseDto {
+  hostelId: string | null;
+  fromDate: string | null;
+  toDate: string | null;
+  totalRequests: number;
+  byStatus: Record<LeaveStatus, number>;
+  overdueCount: number;
+  earlyReturnCount: number;
+  extensionRequestsCount: number;
+}
+
+export interface ComplaintsReportResponseDto {
+  hostelId: string | null;
+  fromDate: string | null;
+  toDate: string | null;
+  confidentialExcluded: boolean;
+  totalComplaints: number;
+  byStatus: Record<ComplaintStatus, number>;
+  byCategory: Record<ComplaintCategory, number>;
+}
+
+export interface ClearanceReportResponseDto {
+  hostelId: string | null;
+  totalClearanceRequests: number;
+  byClearanceStatus: Record<ClearanceStatus, number>;
+  totalDamageChargesPkr: string;
+  totalSecurityRefundsPkr: string;
+  totalFreezeRequests: number;
+  byFreezeStatus: Record<SemesterFreezeStatus, number>;
 }

@@ -49,6 +49,7 @@ describe('ComplaintsService', () => {
     staffTitle: null,
     assignedHostelId: null,
     studentId: null,
+    confidentialComplaintsAuthorized: true,
   };
 
   const makeComplaint = (overrides: Partial<Complaint> = {}): Complaint =>

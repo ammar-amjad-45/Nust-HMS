@@ -16,15 +16,26 @@ import {
   AttendanceAttemptOutcome,
   AttendanceStatus,
   BedStatus,
+  ClearanceStatus,
+  ComplaintCategory,
+  ComplaintStatus,
+  Gender,
   InvoiceStatus,
   LateFineMode,
+  LeaveReturnStatus,
+  LeaveStatus,
   MaintenanceCategory,
   MaintenanceStatus,
   ResidencyStatus,
+  SemesterFreezeStatus,
   UserRole,
 } from '../common/constants/enums';
 import { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
+import { ClearanceRequest } from '../clearance/entities/clearance-request.entity';
+import { SemesterFreezeRequest } from '../clearance/entities/semester-freeze-request.entity';
+import { Complaint } from '../complaints/entities/complaint.entity';
 import { Hostel } from '../hostels/entities/hostel.entity';
+import { LeaveRequest } from '../leaves/entities/leave-request.entity';
 import { MaintenanceRequest } from '../maintenance/entities/maintenance-request.entity';
 import { MessInvoice } from '../mess/entities/mess-invoice.entity';
 import {
@@ -45,13 +56,17 @@ import {
 } from './dto/query-report.dto';
 import {
   AttendanceReportResponseDto,
+  ClearanceReportResponseDto,
+  ComplaintsReportResponseDto,
   DailyAttendanceBreakdownDto,
   HostelMessBillingSummaryDto,
   HostelOccupancySummaryDto,
+  LeaveReportResponseDto,
   MaintenanceCategoryBreakdownDto,
   MaintenanceReportResponseDto,
   MessBillingReportResponseDto,
   OccupancyReportResponseDto,
+  StudentsReportResponseDto,
 } from './dto/reports.response.dto';
 
 @Injectable()
@@ -77,6 +92,14 @@ export class ReportsService {
     private readonly invoiceRepo: Repository<MessInvoice>,
     @InjectRepository(MaintenanceRequest)
     private readonly maintenanceRepo: Repository<MaintenanceRequest>,
+    @InjectRepository(LeaveRequest)
+    private readonly leaveRepo: Repository<LeaveRequest>,
+    @InjectRepository(Complaint)
+    private readonly complaintRepo: Repository<Complaint>,
+    @InjectRepository(ClearanceRequest)
+    private readonly clearanceRepo: Repository<ClearanceRequest>,
+    @InjectRepository(SemesterFreezeRequest)
+    private readonly freezeRepo: Repository<SemesterFreezeRequest>,
   ) {}
 
   async getOccupancyReport(
@@ -565,6 +588,302 @@ export class ReportsService {
               (resolutionHoursSum / completedWithTimestampCount).toFixed(2),
             ),
       byCategory: [...categoryMap.values()],
+    };
+  }
+
+  async getStudentsReport(
+    query: QueryOccupancyReportDto,
+    currentUser: AuthenticatedUser,
+  ): Promise<StudentsReportResponseDto> {
+    const scopedHostelId = this.resolveScopedHostelId(
+      query.hostelId,
+      currentUser,
+    );
+
+    const qb = this.studentRepo
+      .createQueryBuilder('s')
+      .leftJoinAndSelect('s.hostel', 'hostel');
+
+    if (scopedHostelId) {
+      qb.where('s.hostelId = :hostelId', { hostelId: scopedHostelId });
+    }
+
+    const students = await qb.getMany();
+
+    const byResidencyStatus: Record<ResidencyStatus, number> = {
+      [ResidencyStatus.PENDING_ALLOCATION]: 0,
+      [ResidencyStatus.ACTIVE]: 0,
+      [ResidencyStatus.FROZEN]: 0,
+      [ResidencyStatus.CLEARED]: 0,
+    };
+
+    const byGender: Record<Gender, number> = {
+      [Gender.MALE]: 0,
+      [Gender.FEMALE]: 0,
+    };
+
+    const hostelMap = new Map<
+      string,
+      {
+        hostelId: string | null;
+        hostelName: string;
+        hostelCode: string | null;
+        totalStudents: number;
+        activeStudents: number;
+        pendingAllocationCount: number;
+        frozenCount: number;
+        clearedCount: number;
+      }
+    >();
+
+    const schoolCounts = new Map<string, number>();
+
+    for (const s of students) {
+      byResidencyStatus[s.residencyStatus] =
+        (byResidencyStatus[s.residencyStatus] ?? 0) + 1;
+      byGender[s.gender] = (byGender[s.gender] ?? 0) + 1;
+
+      const schoolName = s.school || 'Unassigned';
+      schoolCounts.set(schoolName, (schoolCounts.get(schoolName) ?? 0) + 1);
+
+      const hKey = s.hostelId ?? 'UNASSIGNED';
+      let bucket = hostelMap.get(hKey);
+      if (!bucket) {
+        bucket = {
+          hostelId: s.hostelId,
+          hostelName: s.hostel?.name ?? 'Unassigned',
+          hostelCode: s.hostel?.code ?? null,
+          totalStudents: 0,
+          activeStudents: 0,
+          pendingAllocationCount: 0,
+          frozenCount: 0,
+          clearedCount: 0,
+        };
+        hostelMap.set(hKey, bucket);
+      }
+      bucket.totalStudents++;
+      if (s.residencyStatus === ResidencyStatus.ACTIVE) bucket.activeStudents++;
+      else if (s.residencyStatus === ResidencyStatus.PENDING_ALLOCATION)
+        bucket.pendingAllocationCount++;
+      else if (s.residencyStatus === ResidencyStatus.FROZEN)
+        bucket.frozenCount++;
+      else if (s.residencyStatus === ResidencyStatus.CLEARED)
+        bucket.clearedCount++;
+    }
+
+    const topSchools = [...schoolCounts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 10)
+      .map(([school, count]) => ({ school, count }));
+
+    return {
+      hostelId: scopedHostelId,
+      totalStudents: students.length,
+      byResidencyStatus,
+      byGender,
+      byHostel: [...hostelMap.values()].sort((a, b) =>
+        a.hostelName.localeCompare(b.hostelName),
+      ),
+      topSchools,
+    };
+  }
+
+  async getLeaveReport(
+    query: QueryDateRangeReportDto,
+    currentUser: AuthenticatedUser,
+  ): Promise<LeaveReportResponseDto> {
+    const scopedHostelId = this.resolveScopedHostelId(
+      query.hostelId,
+      currentUser,
+    );
+
+    const qb = this.leaveRepo
+      .createQueryBuilder('l')
+      .leftJoinAndSelect('l.extensions', 'extensions');
+
+    if (scopedHostelId) {
+      qb.where('l.hostelId = :hostelId', { hostelId: scopedHostelId });
+    }
+    if (query.fromDate) {
+      qb.andWhere('l.createdAt >= :fromTs', {
+        fromTs: new Date(`${query.fromDate}T00:00:00+05:00`),
+      });
+    }
+    if (query.toDate) {
+      qb.andWhere('l.createdAt <= :toTs', {
+        toTs: new Date(`${query.toDate}T23:59:59.999+05:00`),
+      });
+    }
+
+    const leaves = await qb.getMany();
+    const now = new Date();
+
+    const byStatus: Record<LeaveStatus, number> = {
+      [LeaveStatus.PENDING]: 0,
+      [LeaveStatus.APPROVED]: 0,
+      [LeaveStatus.REJECTED]: 0,
+      [LeaveStatus.CANCELLED]: 0,
+    };
+
+    let overdueCount = 0;
+    let earlyReturnCount = 0;
+    let extensionRequestsCount = 0;
+
+    for (const leave of leaves) {
+      byStatus[leave.status] = (byStatus[leave.status] ?? 0) + 1;
+      if (
+        leave.status === LeaveStatus.APPROVED &&
+        leave.returnStatus === LeaveReturnStatus.AWAITING_RETURN &&
+        now > leave.expectedReturnAt
+      ) {
+        overdueCount++;
+      }
+      if (
+        leave.actualReturnAt &&
+        leave.actualReturnAt.getTime() < leave.expectedReturnAt.getTime()
+      ) {
+        earlyReturnCount++;
+      }
+      extensionRequestsCount += Array.isArray(leave.extensions)
+        ? leave.extensions.length
+        : 0;
+    }
+
+    return {
+      hostelId: scopedHostelId,
+      fromDate: query.fromDate ?? null,
+      toDate: query.toDate ?? null,
+      totalRequests: leaves.length,
+      byStatus,
+      overdueCount,
+      earlyReturnCount,
+      extensionRequestsCount,
+    };
+  }
+
+  async getComplaintsReport(
+    query: QueryDateRangeReportDto,
+    currentUser: AuthenticatedUser,
+  ): Promise<ComplaintsReportResponseDto> {
+    const scopedHostelId = this.resolveScopedHostelId(
+      query.hostelId,
+      currentUser,
+    );
+
+    const confidentialExcluded =
+      currentUser.role !== UserRole.SYSTEM_ADMIN ||
+      currentUser.confidentialComplaintsAuthorized !== true;
+
+    const qb = this.complaintRepo.createQueryBuilder('c');
+
+    if (confidentialExcluded) {
+      qb.andWhere('c.isConfidentialAgainstManager = false');
+    }
+    if (scopedHostelId) {
+      qb.andWhere('c.hostelId = :hostelId', { hostelId: scopedHostelId });
+    }
+    if (query.fromDate) {
+      qb.andWhere('c.createdAt >= :fromTs', {
+        fromTs: new Date(`${query.fromDate}T00:00:00+05:00`),
+      });
+    }
+    if (query.toDate) {
+      qb.andWhere('c.createdAt <= :toTs', {
+        toTs: new Date(`${query.toDate}T23:59:59.999+05:00`),
+      });
+    }
+
+    const complaints = await qb.getMany();
+
+    const byStatus: Record<ComplaintStatus, number> = {
+      [ComplaintStatus.SUBMITTED]: 0,
+      [ComplaintStatus.UNDER_REVIEW]: 0,
+      [ComplaintStatus.RESOLVED]: 0,
+      [ComplaintStatus.DISMISSED]: 0,
+    };
+
+    const byCategory: Record<ComplaintCategory, number> = {
+      [ComplaintCategory.MESS_SERVICE]: 0,
+      [ComplaintCategory.CLEANLINESS]: 0,
+      [ComplaintCategory.AMENITIES]: 0,
+      [ComplaintCategory.STAFF_BEHAVIOUR]: 0,
+      [ComplaintCategory.ADMIN_GRIEVANCE]: 0,
+      [ComplaintCategory.OTHER]: 0,
+    };
+
+    for (const c of complaints) {
+      byStatus[c.status] = (byStatus[c.status] ?? 0) + 1;
+      byCategory[c.category] = (byCategory[c.category] ?? 0) + 1;
+    }
+
+    return {
+      hostelId: scopedHostelId,
+      fromDate: query.fromDate ?? null,
+      toDate: query.toDate ?? null,
+      confidentialExcluded,
+      totalComplaints: complaints.length,
+      byStatus,
+      byCategory,
+    };
+  }
+
+  async getClearanceReport(
+    query: QueryOccupancyReportDto,
+    currentUser: AuthenticatedUser,
+  ): Promise<ClearanceReportResponseDto> {
+    const scopedHostelId = this.resolveScopedHostelId(
+      query.hostelId,
+      currentUser,
+    );
+
+    const [clearances, freezes] = await Promise.all([
+      this.clearanceRepo.find({
+        where: scopedHostelId ? { hostelId: scopedHostelId } : {},
+      }),
+      this.freezeRepo.find({
+        where: scopedHostelId ? { hostelId: scopedHostelId } : {},
+      }),
+    ]);
+
+    const byClearanceStatus: Record<ClearanceStatus, number> = {
+      [ClearanceStatus.CHECKOUT_REQUESTED]: 0,
+      [ClearanceStatus.HOSTEL_CLEARANCE_PENDING]: 0,
+      [ClearanceStatus.MESS_CLEARANCE_PENDING]: 0,
+      [ClearanceStatus.FEE_CLEARANCE_PENDING]: 0,
+      [ClearanceStatus.FULLY_CLEARED]: 0,
+      [ClearanceStatus.REJECTED]: 0,
+    };
+
+    let damageChargesPaisas = 0;
+    let securityRefundsPaisas = 0;
+
+    for (const cl of clearances) {
+      byClearanceStatus[cl.status] = (byClearanceStatus[cl.status] ?? 0) + 1;
+      damageChargesPaisas += pkrToPaisas(cl.damageChargesPkr ?? '0.00');
+      securityRefundsPaisas += pkrToPaisas(
+        cl.securityRefundAmountPkr ?? '0.00',
+      );
+    }
+
+    const byFreezeStatus: Record<SemesterFreezeStatus, number> = {
+      [SemesterFreezeStatus.PENDING_MANAGER_REVIEW]: 0,
+      [SemesterFreezeStatus.FORWARDED_TO_DD_HOSTELS]: 0,
+      [SemesterFreezeStatus.APPROVED]: 0,
+      [SemesterFreezeStatus.REJECTED]: 0,
+    };
+
+    for (const sf of freezes) {
+      byFreezeStatus[sf.status] = (byFreezeStatus[sf.status] ?? 0) + 1;
+    }
+
+    return {
+      hostelId: scopedHostelId,
+      totalClearanceRequests: clearances.length,
+      byClearanceStatus,
+      totalDamageChargesPkr: paisasToPkr(damageChargesPaisas),
+      totalSecurityRefundsPkr: paisasToPkr(securityRefundsPaisas),
+      totalFreezeRequests: freezes.length,
+      byFreezeStatus,
     };
   }
 

@@ -7,11 +7,21 @@ import {
   Post,
   Req,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiHeader,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { CookieOptions, Request, Response } from 'express';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import type { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
 import { AuthService } from './auth.service';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { LoginDto } from './dto/login.dto';
 
 const REFRESH_COOKIE_NAME = 'hms_refresh_token';
@@ -98,6 +108,28 @@ export class AuthController {
     return {
       message: 'Logged out successfully',
       data: null,
+    };
+  }
+
+  @Post('change-password')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Change authenticated user password and revoke all active refresh sessions',
+  })
+  async changePassword(
+    @Body() dto: ChangePasswordDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const data = await this.authService.changePassword(dto, currentUser);
+    res.clearCookie(REFRESH_COOKIE_NAME, this.getClearCookieOptions());
+    return {
+      message:
+        'Password changed successfully. Please sign in again with your new password.',
+      data,
     };
   }
 

@@ -18,6 +18,7 @@ import { ReportsModule } from './reports/reports.module';
 import { RoomsModule } from './rooms/rooms.module';
 import { StudentsModule } from './students/students.module';
 import { SystemConfigModule } from './system-config/system-config.module';
+import { UsersModule } from './users/users.module';
 import { VehiclesModule } from './vehicles/vehicles.module';
 import { VisitorsModule } from './visitors/visitors.module';
 
@@ -55,6 +56,7 @@ import { VisitorsModule } from './visitors/visitors.module';
     RoomsModule,
     StudentsModule,
     SystemConfigModule,
+    UsersModule,
     VehiclesModule,
     VisitorsModule,
   ],

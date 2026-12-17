@@ -16,11 +16,16 @@ import {
   GeoJsonPolygon,
   HostelGeofenceResponseDto,
 } from './dto/hostel-geofence.response.dto';
+import { isValidCalendarDate } from '../attendance/utils/attendance-time.util';
+import { UpdateAcademicSessionConfigDto } from './dto/update-academic-session-config.dto';
 import { UpdateAttendanceConfigDto } from './dto/update-attendance-config.dto';
+import { UpdateNotificationChannelsConfigDto } from './dto/update-notification-channels-config.dto';
 import { UpsertHostelGeofenceDto } from './dto/upsert-hostel-geofence.dto';
 import { SystemSetting } from './entities/system-setting.entity';
 
 const ATTENDANCE_POLICY_KEY = 'attendance_policy';
+const ACADEMIC_SESSION_POLICY_KEY = 'academic_session_policy';
+const NOTIFICATION_CHANNELS_POLICY_KEY = 'notification_channels_policy';
 
 const DEFAULT_ATTENDANCE_POLICY = {
   windowStartTime: '22:30',
@@ -29,6 +34,34 @@ const DEFAULT_ATTENDANCE_POLICY = {
   gpsAccuracyThresholdMeters: 50,
   maxGpsAttempts: 3,
 };
+
+const DEFAULT_ACADEMIC_SESSION_POLICY = {
+  sessionName: 'Fall 2026',
+  startDate: '2026-09-01',
+  endDate: '2027-01-31',
+  delayedClearanceDays: 7,
+};
+
+const DEFAULT_NOTIFICATION_CHANNELS_POLICY = {
+  inAppEnabled: true,
+  emailEnabled: false,
+  smsEnabled: false,
+};
+
+export interface AcademicSessionConfigResponseDto {
+  sessionName: string;
+  startDate: string;
+  endDate: string;
+  delayedClearanceDays: number;
+  updatedAt: string;
+}
+
+export interface NotificationChannelsConfigResponseDto {
+  inAppEnabled: boolean;
+  emailEnabled: boolean;
+  smsEnabled: boolean;
+  updatedAt: string;
+}
 
 interface GeofenceRow {
   id: string;
@@ -139,6 +172,227 @@ export class SystemConfigService {
     });
 
     return this.mapSettingToConfigDto(savedSetting);
+  }
+
+  async getAcademicSessionConfig(): Promise<AcademicSessionConfigResponseDto> {
+    const setting = await this.settingRepo.findOne({
+      where: { key: ACADEMIC_SESSION_POLICY_KEY },
+    });
+
+    if (!setting) {
+      return {
+        ...DEFAULT_ACADEMIC_SESSION_POLICY,
+        updatedAt: new Date(0).toISOString(),
+      };
+    }
+
+    return {
+      ...this.extractAcademicSessionPolicy(setting.value),
+      updatedAt: setting.updatedAt.toISOString(),
+    };
+  }
+
+  async updateAcademicSessionConfig(
+    dto: UpdateAcademicSessionConfigDto,
+    currentUser: AuthenticatedUser,
+  ): Promise<AcademicSessionConfigResponseDto> {
+    if (dto.startDate !== undefined && !isValidCalendarDate(dto.startDate)) {
+      throw new BadRequestException({
+        message: 'startDate must be a valid YYYY-MM-DD calendar date',
+        code: 'VALIDATION_ERROR',
+      });
+    }
+    if (dto.endDate !== undefined && !isValidCalendarDate(dto.endDate)) {
+      throw new BadRequestException({
+        message: 'endDate must be a valid YYYY-MM-DD calendar date',
+        code: 'VALIDATION_ERROR',
+      });
+    }
+
+    const savedSetting = await this.dataSource.transaction(async (manager) => {
+      let setting = await manager.findOne(SystemSetting, {
+        where: { key: ACADEMIC_SESSION_POLICY_KEY },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      const currentPolicy = setting
+        ? this.extractAcademicSessionPolicy(setting.value)
+        : { ...DEFAULT_ACADEMIC_SESSION_POLICY };
+
+      const mergedPolicy = {
+        sessionName: dto.sessionName ?? currentPolicy.sessionName,
+        startDate: dto.startDate ?? currentPolicy.startDate,
+        endDate: dto.endDate ?? currentPolicy.endDate,
+        delayedClearanceDays:
+          dto.delayedClearanceDays ?? currentPolicy.delayedClearanceDays,
+      };
+
+      if (mergedPolicy.endDate <= mergedPolicy.startDate) {
+        throw new BadRequestException({
+          message: 'endDate must be strictly after startDate',
+          code: 'VALIDATION_ERROR',
+        });
+      }
+
+      if (!setting) {
+        setting = manager.create(SystemSetting, {
+          key: ACADEMIC_SESSION_POLICY_KEY,
+          value: mergedPolicy,
+          description:
+            'Active academic session window and delayed clearance SLA threshold',
+          updatedByUserId: currentUser.sub,
+          effectiveFrom: new Date(),
+        });
+      } else {
+        setting.value = mergedPolicy;
+        setting.updatedByUserId = currentUser.sub;
+        setting.effectiveFrom = new Date();
+      }
+
+      const saved = await manager.save(SystemSetting, setting);
+
+      await this.auditService.record(
+        {
+          actorUserId: currentUser.sub,
+          actorRole: currentUser.role,
+          action: AuditAction.ACADEMIC_SESSION_CONFIG_UPDATED,
+          entityType: 'system_settings',
+          entityId: saved.id,
+          hostelId: null,
+          previousValues: currentPolicy,
+          newValues: mergedPolicy,
+          reason: dto.reason ?? null,
+        },
+        manager,
+      );
+
+      return saved;
+    });
+
+    return {
+      ...this.extractAcademicSessionPolicy(savedSetting.value),
+      updatedAt: savedSetting.updatedAt.toISOString(),
+    };
+  }
+
+  async getNotificationChannelsConfig(): Promise<NotificationChannelsConfigResponseDto> {
+    const setting = await this.settingRepo.findOne({
+      where: { key: NOTIFICATION_CHANNELS_POLICY_KEY },
+    });
+
+    if (!setting) {
+      return {
+        ...DEFAULT_NOTIFICATION_CHANNELS_POLICY,
+        updatedAt: new Date(0).toISOString(),
+      };
+    }
+
+    return {
+      ...this.extractNotificationChannelsPolicy(setting.value),
+      updatedAt: setting.updatedAt.toISOString(),
+    };
+  }
+
+  async updateNotificationChannelsConfig(
+    dto: UpdateNotificationChannelsConfigDto,
+    currentUser: AuthenticatedUser,
+  ): Promise<NotificationChannelsConfigResponseDto> {
+    const savedSetting = await this.dataSource.transaction(async (manager) => {
+      let setting = await manager.findOne(SystemSetting, {
+        where: { key: NOTIFICATION_CHANNELS_POLICY_KEY },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      const currentPolicy = setting
+        ? this.extractNotificationChannelsPolicy(setting.value)
+        : { ...DEFAULT_NOTIFICATION_CHANNELS_POLICY };
+
+      const mergedPolicy = {
+        inAppEnabled: dto.inAppEnabled ?? currentPolicy.inAppEnabled,
+        emailEnabled: dto.emailEnabled ?? currentPolicy.emailEnabled,
+        smsEnabled: dto.smsEnabled ?? currentPolicy.smsEnabled,
+      };
+
+      if (!setting) {
+        setting = manager.create(SystemSetting, {
+          key: NOTIFICATION_CHANNELS_POLICY_KEY,
+          value: mergedPolicy,
+          description: 'System-wide notification delivery channel toggles',
+          updatedByUserId: currentUser.sub,
+          effectiveFrom: new Date(),
+        });
+      } else {
+        setting.value = mergedPolicy;
+        setting.updatedByUserId = currentUser.sub;
+        setting.effectiveFrom = new Date();
+      }
+
+      const saved = await manager.save(SystemSetting, setting);
+
+      await this.auditService.record(
+        {
+          actorUserId: currentUser.sub,
+          actorRole: currentUser.role,
+          action: AuditAction.NOTIFICATION_CHANNELS_CONFIG_UPDATED,
+          entityType: 'system_settings',
+          entityId: saved.id,
+          hostelId: null,
+          previousValues: currentPolicy,
+          newValues: mergedPolicy,
+          reason: dto.reason ?? null,
+        },
+        manager,
+      );
+
+      return saved;
+    });
+
+    return {
+      ...this.extractNotificationChannelsPolicy(savedSetting.value),
+      updatedAt: savedSetting.updatedAt.toISOString(),
+    };
+  }
+
+  private extractAcademicSessionPolicy(
+    raw: Record<string, unknown>,
+  ): typeof DEFAULT_ACADEMIC_SESSION_POLICY {
+    return {
+      sessionName:
+        typeof raw.sessionName === 'string'
+          ? raw.sessionName
+          : DEFAULT_ACADEMIC_SESSION_POLICY.sessionName,
+      startDate:
+        typeof raw.startDate === 'string'
+          ? raw.startDate
+          : DEFAULT_ACADEMIC_SESSION_POLICY.startDate,
+      endDate:
+        typeof raw.endDate === 'string'
+          ? raw.endDate
+          : DEFAULT_ACADEMIC_SESSION_POLICY.endDate,
+      delayedClearanceDays:
+        typeof raw.delayedClearanceDays === 'number'
+          ? raw.delayedClearanceDays
+          : DEFAULT_ACADEMIC_SESSION_POLICY.delayedClearanceDays,
+    };
+  }
+
+  private extractNotificationChannelsPolicy(
+    raw: Record<string, unknown>,
+  ): typeof DEFAULT_NOTIFICATION_CHANNELS_POLICY {
+    return {
+      inAppEnabled:
+        typeof raw.inAppEnabled === 'boolean'
+          ? raw.inAppEnabled
+          : DEFAULT_NOTIFICATION_CHANNELS_POLICY.inAppEnabled,
+      emailEnabled:
+        typeof raw.emailEnabled === 'boolean'
+          ? raw.emailEnabled
+          : DEFAULT_NOTIFICATION_CHANNELS_POLICY.emailEnabled,
+      smsEnabled:
+        typeof raw.smsEnabled === 'boolean'
+          ? raw.smsEnabled
+          : DEFAULT_NOTIFICATION_CHANNELS_POLICY.smsEnabled,
+    };
   }
 
   async getHostelGeofence(

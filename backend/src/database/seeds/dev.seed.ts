@@ -108,6 +108,7 @@ async function seed() {
     role: UserRole;
     staffTitle: StaffTitle | null;
     assignedHostelId: string | null;
+    confidentialComplaintsAuthorized?: boolean;
   }) => {
     let user = await userRepo.findOne({ where: { identifier: payload.identifier } });
     if (!user) {
@@ -115,16 +116,23 @@ async function seed() {
         ...payload,
         phone: payload.phone ?? null,
         email: payload.email ?? null,
+        confidentialComplaintsAuthorized:
+          payload.confidentialComplaintsAuthorized ?? false,
         passwordHash: devPasswordHash,
         status: AccountStatus.ACTIVE,
       });
       user = await userRepo.save(user);
     } else if (
       (payload.phone && !user.phone) ||
-      (payload.email && !user.email)
+      (payload.email && !user.email) ||
+      (payload.confidentialComplaintsAuthorized &&
+        !user.confidentialComplaintsAuthorized)
     ) {
       user.phone = user.phone ?? payload.phone ?? null;
       user.email = user.email ?? payload.email ?? null;
+      if (payload.confidentialComplaintsAuthorized) {
+        user.confidentialComplaintsAuthorized = true;
+      }
       user = await userRepo.save(user);
     }
     return user;
@@ -138,6 +146,7 @@ async function seed() {
     role: UserRole.SYSTEM_ADMIN,
     staffTitle: StaffTitle.ADMIN,
     assignedHostelId: null,
+    confidentialComplaintsAuthorized: true,
   });
 
   const mgrZakariya = await ensureUser({

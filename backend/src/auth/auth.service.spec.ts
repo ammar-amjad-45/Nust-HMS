@@ -27,6 +27,7 @@ describe('AuthService', () => {
   let dataSource: { transaction: jest.Mock };
   let jwtService: { signAsync: jest.Mock };
   let configService: { get: jest.Mock };
+  let auditService: { record: jest.Mock };
 
   const makeUser = (overrides: Partial<User> = {}): User =>
     ({
@@ -69,6 +70,8 @@ describe('AuthService', () => {
       }),
     };
 
+    auditService = { record: jest.fn().mockResolvedValue({}) };
+
     service = new AuthService(
       userRepo as any,
       refreshTokenRepo as any,
@@ -76,6 +79,7 @@ describe('AuthService', () => {
       dataSource as unknown as DataSource,
       jwtService as unknown as JwtService,
       configService as unknown as ConfigService,
+      auditService as any,
     );
   });
 
@@ -109,6 +113,7 @@ describe('AuthService', () => {
           staffTitle: null,
           assignedHostelId: 'hostel-uuid-1',
           studentId: 'student-uuid-1',
+          confidentialComplaintsAuthorized: false,
         },
       });
       expect(jwtService.signAsync).toHaveBeenCalledWith(
@@ -119,6 +124,7 @@ describe('AuthService', () => {
           staffTitle: null,
           assignedHostelId: 'hostel-uuid-1',
           studentId: 'student-uuid-1',
+          confidentialComplaintsAuthorized: false,
         },
         { expiresIn: 900 },
       );

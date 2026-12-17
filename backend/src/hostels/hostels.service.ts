@@ -386,6 +386,13 @@ export class HostelsService {
         });
       }
 
+      if (hostel.genderType !== student.gender) {
+        throw new ConflictException({
+          message: 'Student gender does not match target hostel gender policy',
+          code: 'HOSTEL_GENDER_MISMATCH',
+        });
+      }
+
       const studentUser = await manager.findOne(User, {
         where: { id: student.userId },
       });

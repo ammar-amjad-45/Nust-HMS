@@ -162,6 +162,7 @@ describe('Phase 6B-2 — Role Dashboards & Operational Reports (e2e)', () => {
         staffTitle: StaffTitle.ADMIN,
         assignedHostelId: null,
         status: AccountStatus.ACTIVE,
+        confidentialComplaintsAuthorized: true,
       }),
     );
 

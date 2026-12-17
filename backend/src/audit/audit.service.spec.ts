@@ -130,17 +130,28 @@ describe('AuditService', () => {
 
       qbMock.getManyAndCount.mockResolvedValue([[logEntity], 25]);
 
-      const result = await service.findAll({
-        page: 2,
-        limit: 10,
-        actorUserId: 'user-1',
-        actorRole: UserRole.HOSTEL_MANAGER,
-        hostelId: 'hostel-1',
-        action: AuditAction.ROOM_BED_ALLOCATED,
-        entityType: 'room_allocations',
-        fromDate: '2026-12-01',
-        toDate: '2026-12-31',
-      });
+      const result = await service.findAll(
+        {
+          page: 2,
+          limit: 10,
+          actorUserId: 'user-1',
+          actorRole: UserRole.HOSTEL_MANAGER,
+          hostelId: 'hostel-1',
+          action: AuditAction.ROOM_BED_ALLOCATED,
+          entityType: 'room_allocations',
+          fromDate: '2026-12-01',
+          toDate: '2026-12-31',
+        },
+        {
+          sub: 'admin-1',
+          identifier: 'admin.hms',
+          role: UserRole.SYSTEM_ADMIN,
+          staffTitle: null,
+          assignedHostelId: null,
+          studentId: null,
+          confidentialComplaintsAuthorized: true,
+        },
+      );
 
       expect(qbMock.andWhere).toHaveBeenCalledTimes(7);
       expect(qbMock.orderBy).toHaveBeenCalledWith('audit.createdAt', 'DESC');
