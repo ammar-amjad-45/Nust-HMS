@@ -1,5 +1,6 @@
 import * as bcrypt from 'bcryptjs';
 import { getZonedDateAndMinutes } from '../../attendance/utils/attendance-time.util';
+import { loadHostelGeofenceSeeds } from './load-hostel-geofences.util';
 import { AuditLog } from '../../audit/entities/audit-log.entity';
 import {
   AccountStatus,
@@ -375,41 +376,57 @@ async function seed() {
     );
   }
 
-  // 7. Seed Synthetic NUST H-12 Rectangular Hostel Geofences (idempotent)
-  const ensureGeofence = async (
+  // 7. Seed Real NUST H-12 Hostel Geofences from hostel-geofences.geojson (idempotent upsert)
+  const upsertGeofence = async (
     hostelId: string,
-    coordinates: number[][][],
+    geometry: { type: 'Polygon'; coordinates: number[][][] },
+    label: string,
   ) => {
-    const geoJson = JSON.stringify({ type: 'Polygon', coordinates });
+    const geoJson = JSON.stringify(geometry);
+    const validationRows = await AppDataSource.query<
+      Array<{ is_valid: boolean }>
+    >(
+      `
+      SELECT ST_IsValid(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))) AS "is_valid";
+      `,
+      [geoJson],
+    );
+    if (!validationRows[0]?.is_valid) {
+      throw new Error(`Invalid PostGIS geometry for hostel "${label}"`);
+    }
+
     await AppDataSource.query(
       `
       INSERT INTO "hostel_geofences" ("hostel_id", "boundary", "is_active", "updated_by_user_id")
-      VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON($2), 4326), true, $3)
-      ON CONFLICT ("hostel_id") DO NOTHING;
+      VALUES (
+        $1,
+        ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($2), 4326))::geometry(Polygon, 4326),
+        true,
+        $3
+      )
+      ON CONFLICT ("hostel_id")
+      DO UPDATE SET
+        "boundary" = EXCLUDED."boundary",
+        "is_active" = true,
+        "updated_by_user_id" = EXCLUDED."updated_by_user_id",
+        "updated_at" = now();
       `,
       [hostelId, geoJson, adminUser.id],
     );
   };
 
-  await ensureGeofence(zakariya.id, [
-    [
-      [72.989, 33.6415],
-      [72.991, 33.6415],
-      [72.991, 33.643],
-      [72.989, 33.643],
-      [72.989, 33.6415],
-    ],
-  ]);
-
-  await ensureGeofence(hajveri.id, [
-    [
-      [72.992, 33.6415],
-      [72.994, 33.6415],
-      [72.994, 33.643],
-      [72.992, 33.643],
-      [72.992, 33.6415],
-    ],
-  ]);
+  const hostelIdByCode: Record<'ZAK' | 'HAJ', string> = {
+    ZAK: zakariya.id,
+    HAJ: hajveri.id,
+  };
+  const geofenceSeeds = loadHostelGeofenceSeeds();
+  for (const geofenceSeed of geofenceSeeds) {
+    await upsertGeofence(
+      hostelIdByCode[geofenceSeed.hostelCode],
+      geofenceSeed.geometry,
+      geofenceSeed.sourceName,
+    );
+  }
 
   // 8. Seed Synthetic Leave Requests (idempotent)
   const { year: pktY, month: pktM, day: pktD } = getZonedDateAndMinutes(
