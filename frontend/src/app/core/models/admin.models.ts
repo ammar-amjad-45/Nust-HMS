@@ -177,6 +177,7 @@ export interface AdminStudentRecord {
   readonly roomNumber?: string | null;
   readonly bedLabel?: string | null;
   readonly residencyStatus: StudentResidencyStatus;
+  readonly accountStatus?: StaffAccountStatus;
   readonly assignedOn?: string | null;
   readonly allocatedOn?: string | null;
   readonly allocationHistory?: readonly AllocationHistoryEntry[];
@@ -204,7 +205,7 @@ export interface TransferStudentHostelPayload {
 
 export interface ChangeStudentStatusPayload {
   readonly studentId: string;
-  readonly status: 'Active' | 'Registered' | 'Inactive';
+  readonly status: StaffAccountStatus | 'Active' | 'Registered' | 'Inactive' | 'Suspended';
   readonly reason: string;
 }
 
@@ -246,6 +247,7 @@ export interface AdminStaffRecord {
   readonly assignedHostelId?: string | null;
   readonly assignedHostelName?: string | null;
   readonly status: StaffAccountStatus;
+  readonly confidentialComplaintsAuthorized?: boolean;
 }
 
 export interface SaveStaffPayload {

@@ -318,6 +318,7 @@ describe('AuthService, Contract 01 Alignment, Interceptors & Route Guards', () =
           staffTitle: 'ADMIN',
           assignedHostelId: null,
           studentId: null,
+          confidentialComplaintsAuthorized: true,
         },
       },
     });
@@ -327,5 +328,38 @@ describe('AuthService, Contract 01 Alignment, Interceptors & Route Guards', () =
     expect(auth.currentPortal()).toBe('admin');
     expect(auth.homeRouteForUser()).toBe('/admin/dashboard');
     expect(auth.hasConfidentialAccess()).toBe(true);
+
+    // Unauthorized SYSTEM_ADMIN must NOT fall back to confidential access
+    const limitedLoginPromise = firstValueFrom(auth.login('admin.limited', 'Password123!'));
+    httpMock.expectOne(`${environment.apiBaseUrl}/auth/login`).flush({
+      success: true,
+      message: 'Login successful',
+      data: {
+        accessToken: 'jwt-limited',
+        user: {
+          id: 'u-admin-2',
+          identifier: 'admin.limited',
+          fullName: 'Limited Admin',
+          role: 'SYSTEM_ADMIN',
+          portal: 'ADMIN',
+          staffTitle: 'ADMIN',
+          assignedHostelId: null,
+          studentId: null,
+          confidentialComplaintsAuthorized: false,
+        },
+      },
+    });
+    await limitedLoginPromise;
+    expect(auth.hasConfidentialAccess()).toBe(false);
+
+    const changePwdPromise = firstValueFrom(auth.changePassword('Password123!', 'NewStrong#2026'));
+    const changeReq = httpMock.expectOne(`${environment.apiBaseUrl}/auth/change-password`);
+    expect(changeReq.request.method).toBe('POST');
+    expect(changeReq.request.body).toEqual({
+      currentPassword: 'Password123!',
+      newPassword: 'NewStrong#2026',
+    });
+    changeReq.flush({ success: true, message: 'OK', data: { changedAt: '2026-12-17T00:00:00Z', sessionsRevoked: true } });
+    expect((await changePwdPromise).ok).toBe(true);
   });
 });

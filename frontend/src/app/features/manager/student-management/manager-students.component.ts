@@ -537,11 +537,14 @@ export class ManagerStudentsComponent implements OnInit {
     this.decisionError.set(null);
     this.decisionIsPreview.set(false);
 
-    const res = await this.managerApi.decideRequest({
-      requestId: target.id,
-      decision: this.decisionAction(),
-      remarks: remarks || undefined,
-    });
+    const res = await this.managerApi.decideRequest(
+      {
+        requestId: target.id,
+        decision: this.decisionAction(),
+        remarks: remarks || undefined,
+      },
+      'profile',
+    );
     this.submittingDecision.set(false);
 
     if (res.isPreviewUnavailable) {

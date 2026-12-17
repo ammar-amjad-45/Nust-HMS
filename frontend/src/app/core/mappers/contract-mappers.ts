@@ -1,21 +1,27 @@
 import {
+  AdminAccountPermissionRow,
   AdminAllocationMonitoringOverview,
   AdminAttendanceMonitoringOverview,
   AdminAuditLogEntry,
   AdminHostelRecord,
   AdminMessBillingOverview,
   AdminMessInvoiceRow,
+  AdminStaffRecord,
+  AdminStudentRecord,
   AdminSystemConfigOverview,
   GeoJsonPolygon,
+  StaffAccountStatus,
 } from '../models/admin.models';
 import {
   HostelRoomUnit,
   HostelStructureOverview,
   ManagedAnnouncement,
+  ManagerActivityEntry,
   ManagerAttendanceRow,
   ManagerMessBillingOverview,
   ManagerMessInvoiceRow,
   ManagerNightAttendanceOverview,
+  ManagerStudentSummary,
   PendingAllocationsOverview,
 } from '../models/manager.models';
 import {
@@ -141,11 +147,13 @@ export function mapContract01ProfileToUi(dto: Contract01StudentProfileDto): Stud
     gender: dto.personal.gender === 'FEMALE' ? 'Female' : 'Male',
     dateOfBirth: dto.personal.dateOfBirth ?? null,
     school: dto.academic.school,
+    department: dto.academic.department ?? null,
     program: dto.academic.degree,
     semester: dto.academic.semester,
     phone: dto.contact.phone ?? '',
     email: dto.contact.email ?? '',
-    homeAddress: dto.contact.permanentAddress ?? dto.contact.presentAddress ?? null,
+    homeAddress: dto.contact.presentAddress ?? dto.contact.permanentAddress ?? null,
+    permanentAddress: dto.contact.permanentAddress ?? null,
     guardianName: dto.guardian?.name ?? null,
     guardianPhone: dto.guardian?.contactNumber ?? null,
     guardianRelation: dto.guardian?.relationship ?? null,
@@ -1161,5 +1169,174 @@ export function mapAnnouncementDtoToManaged(
     authorName: author ? String(author['fullName'] ?? '') : 'Hostel Administration',
     state: isExpired ? 'Expired' : 'Published',
     editable,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Contract 09: Student Directory, Staff CRUD, Hostel Activity & Config
+// ---------------------------------------------------------------------------
+
+function mapAccountStatusToUi(raw: unknown): StaffAccountStatus {
+  switch (String(raw ?? '').toUpperCase()) {
+    case 'SUSPENDED':
+      return 'suspended';
+    case 'INACTIVE':
+      return 'inactive';
+    default:
+      return 'active';
+  }
+}
+
+export function mapStudentDtoToAdminRecord(raw: Record<string, unknown>): AdminStudentRecord {
+  if ('cmsId' in raw && 'fullName' in raw && 'gender' in raw && !('personal' in raw)) {
+    return raw as unknown as AdminStudentRecord;
+  }
+  const personal = asRecord(raw['personal']);
+  const academic = asRecord(raw['academic']);
+  const hostel = raw['hostel'] ? asRecord(raw['hostel']) : null;
+  const alloc = hostel?.['roomAllocation'] ? asRecord(hostel['roomAllocation']) : null;
+  const genderUpper = String(personal['gender'] ?? '').toUpperCase();
+
+  return {
+    id: String(raw['id'] ?? ''),
+    cmsId: String(personal['cmsId'] ?? ''),
+    fullName: String(personal['fullName'] ?? ''),
+    gender: genderUpper === 'FEMALE' ? 'F' : 'M',
+    program: String(academic['degree'] ?? ''),
+    semester: Number(academic['semester'] ?? 1),
+    hostelId: hostel ? ((hostel['hostelId'] as string | null) ?? null) : null,
+    hostelName: hostel ? ((hostel['hostelName'] as string | null) ?? null) : null,
+    floor: alloc?.['floorNumber'] != null ? String(alloc['floorNumber']) : null,
+    roomNumber: alloc ? ((alloc['roomNumber'] as string | null) ?? null) : null,
+    bedLabel: alloc ? ((alloc['bedLabel'] as string | null) ?? null) : null,
+    residencyStatus: mapResidencyStatus(String(raw['residencyStatus'] ?? '')),
+    accountStatus: mapAccountStatusToUi(raw['accountStatus']),
+    assignedOn: hostel ? ((hostel['joiningDate'] as string | null) ?? null) : null,
+    allocatedOn: alloc ? ((alloc['allocatedAt'] as string | null) ?? null) : null,
+    allocationHistory: [],
+  };
+}
+
+export function mapStudentDtoToManagerSummary(raw: Record<string, unknown>): ManagerStudentSummary {
+  if ('cmsId' in raw && 'fullName' in raw && !('personal' in raw)) {
+    return raw as unknown as ManagerStudentSummary;
+  }
+  const personal = asRecord(raw['personal']);
+  const academic = asRecord(raw['academic']);
+  const hostel = raw['hostel'] ? asRecord(raw['hostel']) : null;
+  const alloc = hostel?.['roomAllocation'] ? asRecord(hostel['roomAllocation']) : null;
+
+  return {
+    id: String(raw['id'] ?? ''),
+    cmsId: String(personal['cmsId'] ?? ''),
+    fullName: String(personal['fullName'] ?? ''),
+    program: String(academic['degree'] ?? ''),
+    semester: Number(academic['semester'] ?? 1),
+    floor: alloc?.['floorNumber'] != null ? String(alloc['floorNumber']) : null,
+    roomNumber: alloc ? ((alloc['roomNumber'] as string | null) ?? null) : null,
+    bedLabel: alloc ? ((alloc['bedLabel'] as string | null) ?? null) : null,
+    residencyStatus: mapResidencyStatus(String(raw['residencyStatus'] ?? '')),
+  };
+}
+
+export function mapStaffDtoToAdminRecord(raw: Record<string, unknown>): AdminStaffRecord {
+  if ('username' in raw && 'roleTitle' in raw && !('identifier' in raw)) {
+    return raw as unknown as AdminStaffRecord;
+  }
+  const staffTitleUpper = String(raw['staffTitle'] ?? '').toUpperCase();
+  const isCaretaker = staffTitleUpper === 'CARETAKER';
+  const assignedHostel = raw['assignedHostel'] ? asRecord(raw['assignedHostel']) : null;
+
+  return {
+    id: String(raw['id'] ?? ''),
+    fullName: String(raw['fullName'] ?? ''),
+    username: String(raw['identifier'] ?? ''),
+    role: isCaretaker ? 'caretaker' : 'manager',
+    roleTitle:
+      staffTitleUpper === 'ADMIN'
+        ? 'System Admin'
+        : isCaretaker
+          ? 'Caretaker'
+          : 'Hostel Manager',
+    assignedHostelId: (raw['assignedHostelId'] as string | null | undefined) ?? null,
+    assignedHostelName: assignedHostel ? String(assignedHostel['name'] ?? '') : null,
+    status: mapAccountStatusToUi(raw['status']),
+    confidentialComplaintsAuthorized: raw['confidentialComplaintsAuthorized'] === true,
+  };
+}
+
+export function mapAuditLogDtoToManagerActivity(raw: Record<string, unknown>): ManagerActivityEntry {
+  const actionStr = String(raw['action'] ?? '');
+  const entityType = String(raw['entityType'] ?? '');
+  const entityId = raw['entityId'] ? String(raw['entityId']).slice(0, 8) : '';
+  const reason = raw['reason'] ? String(raw['reason']) : null;
+  return {
+    id: String(raw['id'] ?? ''),
+    timestamp: String(raw['createdAt'] ?? ''),
+    actorName: String(raw['actorName'] ?? raw['actorIdentifier'] ?? 'System'),
+    actorRole: formatContractEnumLabel(String(raw['actorRole'] ?? '')),
+    action: formatContractEnumLabel(actionStr),
+    recordRef: entityId ? `${entityType} (${entityId})` : entityType,
+    nextStep: reason,
+    resultLabel: formatContractEnumLabel(String(raw['result'] ?? 'SUCCESS')),
+  };
+}
+
+export function mapFullSystemConfigToOverview(params: {
+  attendance: Record<string, unknown>;
+  session?: Record<string, unknown> | null;
+  notifications?: Record<string, unknown> | null;
+  adminStaff?: readonly Record<string, unknown>[];
+  hostelsCount?: number;
+  messConfig?: Record<string, unknown> | null;
+}): AdminSystemConfigOverview {
+  const base = mapSystemConfigDtoToOverview(params.attendance);
+  const sess = params.session ?? {};
+  const notif = params.notifications ?? {};
+  const mess = params.messConfig ?? {};
+  const admins = params.adminStaff ?? [];
+
+  const adminPermissions: AdminAccountPermissionRow[] = admins.map((u) => ({
+    adminUserId: String(u['id'] ?? ''),
+    fullName: String(u['fullName'] ?? ''),
+    username: String(u['identifier'] ?? u['username'] ?? ''),
+    confidentialComplaintsAuthorized: u['confidentialComplaintsAuthorized'] === true,
+  }));
+
+  return {
+    ...base,
+    configuredHostelsCount: params.hostelsCount ?? base.configuredHostelsCount,
+    billingSummary: mess['monthlyRatePkr']
+      ? {
+          currentRateLabel: `PKR ${String(mess['monthlyRatePkr'])}`,
+          maxMessOffDaysPerMonth: Number(mess['maxMessOffDaysPerMonth'] ?? 12),
+          issueDay: 1,
+          dueDay: Number(mess['defaultDueDayOfMonth'] ?? 10),
+          lateFinesFinalized: Array.isArray(mess['lateFineStages']) && mess['lateFineStages'].length > 0,
+        }
+      : base.billingSummary,
+    academicSession: {
+      name: String(sess['sessionName'] ?? base.academicSession.name),
+      startDate: String(sess['startDate'] ?? base.academicSession.startDate),
+      endDate: String(sess['endDate'] ?? base.academicSession.endDate),
+      delayedClearanceDays: Number(
+        sess['delayedClearanceDays'] ?? base.academicSession.delayedClearanceDays,
+      ),
+    },
+    notifications: {
+      inAppEnabled:
+        typeof notif['inAppEnabled'] === 'boolean'
+          ? notif['inAppEnabled']
+          : base.notifications.inAppEnabled,
+      emailEnabled:
+        typeof notif['emailEnabled'] === 'boolean'
+          ? notif['emailEnabled']
+          : base.notifications.emailEnabled,
+      smsEnabled:
+        typeof notif['smsEnabled'] === 'boolean'
+          ? notif['smsEnabled']
+          : base.notifications.smsEnabled,
+    },
+    adminPermissions,
   };
 }

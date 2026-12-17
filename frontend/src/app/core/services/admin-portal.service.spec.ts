@@ -1,9 +1,10 @@
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AuthService } from '../auth/auth.service';
+import { apiInterceptor } from '../interceptors/api.interceptor';
 import { AdminAuditLogEntry, AdminComplaintRow } from '../models/admin.models';
 import { AdminPortalService } from './admin-portal.service';
 import { DevPreviewService } from './dev-preview.service';
@@ -20,7 +21,7 @@ describe('AdminPortalService', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [
-        provideHttpClient(),
+        provideHttpClient(withInterceptors([apiInterceptor])),
         provideHttpClientTesting(),
         provideRouter([{ path: '**', component: DummyRouteComponent }]),
       ],
@@ -266,5 +267,120 @@ describe('AdminPortalService', () => {
       },
     });
     expect((await annPromise).ok).toBe(true);
+  });
+
+  it('wires Contract 09 student CRUD (omitting cmsId on PATCH), bulk import error formatting, and staff endpoints', async () => {
+    vi.spyOn(auth, 'isAuthenticated').mockReturnValue(true);
+
+    const patchPromise = service.saveStudent({
+      id: 'stu-1',
+      cmsId: '401001',
+      fullName: 'Ahmed Raza',
+      gender: 'M',
+      program: 'BS Computer Science',
+      semester: 7,
+    });
+    const patchReq = httpMock.expectOne((r) => r.url.includes('students/stu-1'));
+    expect(patchReq.request.method).toBe('PATCH');
+    expect('cmsId' in patchReq.request.body).toBe(false);
+    expect(patchReq.request.body).toEqual({
+      fullName: 'Ahmed Raza',
+      gender: 'MALE',
+      degree: 'BS Computer Science',
+      semester: 7,
+    });
+    patchReq.flush({
+      success: true,
+      message: 'OK',
+      data: {
+        id: 'stu-1',
+        residencyStatus: 'ACTIVE',
+        personal: { fullName: 'Ahmed Raza', cmsId: '401001', gender: 'MALE' },
+        academic: { school: 'SEECS', degree: 'BS Computer Science', semester: 7 },
+        hostel: null,
+      },
+    });
+    const patchRes = await patchPromise;
+    expect(patchRes.ok).toBe(true);
+    expect(patchRes.data?.semester).toBe(7);
+
+    const bulkPromise = service.bulkImportStudents({
+      rows: [
+        {
+          cmsId: '401001',
+          fullName: 'Duplicate Student',
+          gender: 'M',
+          program: 'BS CS',
+          semester: 6,
+          hostelCode: 'zak',
+        },
+      ],
+    });
+    const bulkReq = httpMock.expectOne((r) => r.url.includes('students/bulk-import'));
+    expect(bulkReq.request.method).toBe('POST');
+    bulkReq.flush(
+      {
+        success: false,
+        message: 'Bulk student import validation failed',
+        error: {
+          code: 'VALIDATION_ERROR',
+          details: [{ rowNumber: 1, field: 'cmsId', message: 'CMS ID already exists' }],
+        },
+      },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    const bulkRes = await bulkPromise;
+    expect(bulkRes.ok).toBe(false);
+    expect(bulkRes.error).toContain('Row 1 (cmsId): CMS ID already exists');
+
+    vi.spyOn(auth, 'hasConfidentialAccess').mockReturnValue(true);
+    vi.spyOn(auth, 'currentUser').mockReturnValue({
+      id: 'admin-self',
+      username: 'admin1',
+      fullName: 'Admin One',
+      role: 'admin',
+      portal: 'admin',
+      confidentialComplaintsAuthorized: true,
+    });
+
+    const permPromise = service.setConfidentialComplaintPermission('admin-other', true);
+    const permReq = httpMock.expectOne((r) => r.url.includes('users/staff/admin-other/confidential-access'));
+    expect(permReq.request.method).toBe('PATCH');
+    expect(permReq.request.body).toEqual({
+      authorized: true,
+      reason: 'Updated confidential complaint access via Admin System Configuration',
+    });
+    permReq.flush({ success: true, message: 'OK', data: null });
+    expect((await permPromise).ok).toBe(true);
+  });
+
+  it('wires Contract 09 reports/students and reports/complaints endpoints cleanly', async () => {
+    vi.spyOn(auth, 'isAuthenticated').mockReturnValue(true);
+
+    const repPromise = service.getReport('students');
+    const repReq = httpMock.expectOne((r) => r.url.includes('reports/students'));
+    expect(repReq.request.method).toBe('GET');
+    repReq.flush({
+      success: true,
+      message: 'OK',
+      data: {
+        totalStudents: 2,
+        byHostel: [
+          {
+            hostelId: 'h-1',
+            hostelName: 'Zakariya Hostel',
+            totalStudents: 2,
+            activeStudents: 1,
+            pendingAllocationCount: 1,
+            frozenCount: 0,
+            clearedCount: 0,
+          },
+        ],
+      },
+    });
+    const repRes = await repPromise;
+    expect(repRes.ok).toBe(true);
+    expect(repRes.data?.kind).toBe('students');
+    expect(repRes.data?.rows.length).toBe(1);
   });
 });

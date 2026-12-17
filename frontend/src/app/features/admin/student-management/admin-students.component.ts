@@ -4,6 +4,7 @@ import {
   AdminHostelRecord,
   AdminStudentRecord,
   BulkStudentCsvRow,
+  StaffAccountStatus,
 } from '../../../core/models/admin.models';
 import { ManagerRequestRecord } from '../../../core/models/manager.models';
 import { breadcrumbsForModule } from '../../../core/models/navigation.models';
@@ -180,6 +181,14 @@ export function parseAndValidateBulkStudentsCsv(
         />
       }
 
+      @if (issuedCredentialNotice()) {
+        <app-alert-box
+          tone="success"
+          title="Temporary credential issued"
+          [message]="issuedCredentialNotice()!"
+        />
+      }
+
       <app-tabs
         [tabs]="tabs()"
         [activeKey]="activeTab()"
@@ -244,7 +253,7 @@ export function parseAndValidateBulkStudentsCsv(
           <app-alert-box
             tone="warning"
             title="Sensitive academic &amp; identity corrections"
-            message="Full name, Date of birth, CNIC, School, Programme, and Semester corrections are restricted to System Admin review. Ordinary contact and guardian corrections are handled by Hostel Managers."
+            message="Full name, Date of birth, School, Department, Programme, and Semester corrections are restricted to System Admin review. Ordinary contact and guardian corrections are handled by Hostel Managers."
           />
 
           <app-data-table
@@ -347,7 +356,7 @@ export function parseAndValidateBulkStudentsCsv(
 
           <app-form-field label="Programme" forId="as-prog" [required]="true">
             <select id="as-prog" class="control" formControlName="program">
-              @for (p of programs; track p) {
+              @for (p of programOptions(); track p) {
                 <option [value]="p">{{ p }}</option>
               }
             </select>
@@ -523,6 +532,7 @@ export function parseAndValidateBulkStudentsCsv(
       <ng-container footer>
         <button type="button" class="btn btn-secondary" (click)="selectedStudent.set(null)">Close</button>
         @if (selectedStudent(); as s) {
+          <button type="button" class="btn btn-secondary" (click)="openStatusModal(s)">Account status</button>
           <button type="button" class="btn btn-secondary" (click)="openStudentForm(s)">Edit</button>
           @if (!s.hostelId) {
             <button type="button" class="btn btn-primary" (click)="openAssignModal(s)">
@@ -534,6 +544,50 @@ export function parseAndValidateBulkStudentsCsv(
             </button>
           }
         }
+      </ng-container>
+    </app-modal-dialog>
+
+    <!-- Student Account Status Modal -->
+    <app-modal-dialog
+      [visible]="statusTarget() !== null"
+      [title]="statusTarget() ? 'Account status: ' + statusTarget()!.fullName : 'Account status'"
+      (closed)="statusTarget.set(null)"
+    >
+      <form
+        id="studentStatusForm"
+        class="stack"
+        style="gap: 12px"
+        [formGroup]="statusForm"
+        (ngSubmit)="submitStudentStatus()"
+      >
+        @if (actionError()) {
+          <app-alert-box
+            [tone]="actionIsPreview() ? 'warning' : 'danger'"
+            [title]="actionIsPreview() ? 'Action unavailable in Development Preview' : 'Status update failed'"
+            [message]="actionError()!"
+          />
+        }
+
+        <app-form-field label="Login account status" forId="stu-acc-status" [required]="true" [fullWidth]="true">
+          <select id="stu-acc-status" class="control" formControlName="status">
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+            <option value="suspended">Suspended</option>
+          </select>
+        </app-form-field>
+
+        <app-form-field label="Reason (optional)" forId="stu-acc-reason" [fullWidth]="true">
+          <textarea id="stu-acc-reason" class="control" rows="2" formControlName="reason"></textarea>
+        </app-form-field>
+      </form>
+
+      <ng-container footer>
+        <button type="button" class="btn btn-secondary" [disabled]="submitting()" (click)="statusTarget.set(null)">
+          Cancel
+        </button>
+        <button type="submit" form="studentStatusForm" class="btn btn-primary" [disabled]="submitting()">
+          Save status
+        </button>
       </ng-container>
     </app-modal-dialog>
 
@@ -664,6 +718,7 @@ export class AdminStudentsComponent implements OnInit {
 
   protected readonly hostelOpTarget = signal<AdminStudentRecord | null>(null);
   protected readonly hostelOpMode = signal<'assign' | 'transfer'>('assign');
+  protected readonly statusTarget = signal<AdminStudentRecord | null>(null);
 
   protected readonly selectedCorrection = signal<ManagerRequestRecord | null>(null);
   protected readonly corrDecisionTarget = signal<ManagerRequestRecord | null>(null);
@@ -672,6 +727,20 @@ export class AdminStudentsComponent implements OnInit {
   protected readonly submitting = signal(false);
   protected readonly actionError = signal<string | null>(null);
   protected readonly actionIsPreview = signal(false);
+  protected readonly issuedCredentialNotice = signal<string | null>(null);
+
+  protected readonly programOptions = computed<readonly string[]>(() => {
+    const current = this.editingStudent()?.program?.trim();
+    if (!current || (PROGRAMS as readonly string[]).includes(current)) {
+      return PROGRAMS;
+    }
+    return [current, ...PROGRAMS];
+  });
+
+  protected readonly statusForm = this.fb.nonNullable.group({
+    status: ['active' as StaffAccountStatus, Validators.required],
+    reason: ['', Validators.maxLength(500)],
+  });
 
   protected readonly studentForm = this.fb.nonNullable.group({
     cmsId: ['', [Validators.required, Validators.pattern(/^\d{6}$/)]],
@@ -894,7 +963,53 @@ export class AdminStudentsComponent implements OnInit {
       return;
     }
     this.studentFormOpen.set(false);
+    if (res.data?.temporaryPassword) {
+      this.issuedCredentialNotice.set(
+        `Student "${res.data.cmsId}" (${res.data.fullName}) created. One-time temporary password: ${res.data.temporaryPassword}`,
+      );
+    }
     this.toast.show('Student record saved.', 'success');
+    void this.loadData();
+  }
+
+  protected openStatusModal(student: AdminStudentRecord): void {
+    this.selectedStudent.set(null);
+    this.actionError.set(null);
+    this.actionIsPreview.set(false);
+    this.statusForm.reset({
+      status: student.accountStatus ?? 'active',
+      reason: '',
+    });
+    this.statusTarget.set(student);
+  }
+
+  protected async submitStudentStatus(): Promise<void> {
+    const target = this.statusTarget();
+    if (!target) {
+      return;
+    }
+    this.submitting.set(true);
+    this.actionError.set(null);
+    this.actionIsPreview.set(false);
+
+    const res = await this.adminApi.changeStudentStatus({
+      studentId: target.id,
+      status: this.statusForm.controls.status.value,
+      reason: this.statusForm.controls.reason.value.trim(),
+    });
+    this.submitting.set(false);
+
+    if (res.isPreviewUnavailable) {
+      this.actionIsPreview.set(true);
+      this.actionError.set(res.error);
+      return;
+    }
+    if (!res.ok) {
+      this.actionError.set(res.error);
+      return;
+    }
+    this.statusTarget.set(null);
+    this.toast.show('Student account status updated.', 'success');
     void this.loadData();
   }
 

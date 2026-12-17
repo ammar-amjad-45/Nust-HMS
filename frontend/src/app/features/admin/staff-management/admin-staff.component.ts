@@ -61,6 +61,14 @@ import { StatusBadgeComponent } from '../../../shared/components/status-badge/st
         />
       }
 
+      @if (issuedCredentialNotice()) {
+        <app-alert-box
+          tone="success"
+          title="Temporary credential issued"
+          [message]="issuedCredentialNotice()!"
+        />
+      }
+
       <app-data-table
         [rows]="staff()"
         [columns]="columns"
@@ -135,8 +143,20 @@ import { StatusBadgeComponent } from '../../../shared/components/status-badge/st
             <input id="stf-name" type="text" class="control" formControlName="fullName" />
           </app-form-field>
 
-          <app-form-field label="Username" forId="stf-user" [required]="true">
-            <input id="stf-user" type="text" class="control mono" formControlName="username" placeholder="first.last" />
+          <app-form-field
+            label="Username"
+            forId="stf-user"
+            [required]="true"
+            [helpText]="editingStaff() ? 'Username cannot be edited after creation.' : ''"
+          >
+            <input
+              id="stf-user"
+              type="text"
+              class="control mono"
+              formControlName="username"
+              [readonly]="!!editingStaff()"
+              placeholder="first.last"
+            />
           </app-form-field>
 
           <app-form-field label="Role" forId="stf-role" [required]="true">
@@ -249,6 +269,7 @@ export class AdminStaffComponent implements OnInit {
   protected readonly submitting = signal(false);
   protected readonly actionError = signal<string | null>(null);
   protected readonly actionIsPreview = signal(false);
+  protected readonly issuedCredentialNotice = signal<string | null>(null);
 
   protected readonly staffForm = this.fb.nonNullable.group({
     fullName: ['', [Validators.required, Validators.maxLength(120)]],
@@ -366,6 +387,11 @@ export class AdminStaffComponent implements OnInit {
       return;
     }
     this.formOpen.set(false);
+    if (res.data?.temporaryPassword) {
+      this.issuedCredentialNotice.set(
+        `Account "${res.data.username}" created. One-time temporary password: ${res.data.temporaryPassword}`,
+      );
+    }
     this.toast.show('Staff account saved and audited.', 'success');
     void this.loadData();
   }
@@ -422,7 +448,12 @@ export class AdminStaffComponent implements OnInit {
       );
       return;
     }
-    this.toast.show('Password reset request recorded.', 'success');
+    if (res.data?.temporaryPassword) {
+      this.issuedCredentialNotice.set(
+        `Password reset for "${account.username}" (${account.fullName}). One-time temporary password: ${res.data.temporaryPassword}`,
+      );
+    }
+    this.toast.show('Password reset and active sessions revoked.', 'success');
   }
 
   protected statusLabel(status: StaffAccountStatus): string {

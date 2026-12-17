@@ -176,6 +176,31 @@ export class AuthService {
   }
 
   /**
+   * Changes the authenticated user's password via Contract 09 `POST /api/v1/auth/change-password`.
+   * Backend revokes all active refresh tokens and clears the refresh cookie on success.
+   */
+  changePassword(
+    currentPassword: string,
+    newPassword: string,
+  ): Observable<{ readonly ok: boolean; readonly error: string | null; readonly code?: string }> {
+    return this.api
+      .post<{ changedAt: string; sessionsRevoked: boolean }, { currentPassword: string; newPassword: string }>(
+        'auth/change-password',
+        { currentPassword, newPassword },
+      )
+      .pipe(
+        map(() => ({ ok: true, error: null })),
+        catchError((err: ApiErrorResponse) =>
+          of({
+            ok: false,
+            error: err?.message || 'Unable to change password.',
+            code: err?.error?.code,
+          }),
+        ),
+      );
+  }
+
+  /**
    * Revokes server refresh session (`POST /api/v1/auth/logout` with
    * `X-Requested-With: XMLHttpRequest`) and clears local auth state.
    */

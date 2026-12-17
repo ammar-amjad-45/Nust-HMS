@@ -3,7 +3,6 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ManagerRequestRecord } from '../../../core/models/manager.models';
 import { breadcrumbsForModule } from '../../../core/models/navigation.models';
 import { ClearanceCheckRecord } from '../../../core/models/student.models';
-import { ConfirmDialogService } from '../../../core/services/confirm-dialog.service';
 import { ManagerPortalService } from '../../../core/services/manager-portal.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { AlertBoxComponent } from '../../../shared/components/alert-box/alert-box.component';
@@ -137,20 +136,9 @@ import { formatDisplayDate } from '../../../shared/utilities/date-format.util';
               </button>
             }
             @if (managerCheckStatus(r) === 'Approved') {
-              <button
-                type="button"
-                class="btn"
-                [class.btn-primary]="allChecksApproved(r)"
-                [class.btn-secondary]="!allChecksApproved(r)"
-                [disabled]="!allChecksApproved(r)"
-                (click)="onFinalizeClearance(r)"
-              >
-                {{
-                  allChecksApproved(r)
-                    ? 'Complete final clearance'
-                    : 'Final clearance (waiting for Mess & Accounts)'
-                }}
-              </button>
+              <span class="help text-xs">
+                Hostel stage cleared — waiting for Mess &amp; Accounts stages to complete clearance.
+              </span>
             }
           }
         }
@@ -225,7 +213,6 @@ import { formatDisplayDate } from '../../../shared/utilities/date-format.util';
 export class ManagerClearanceComponent implements OnInit {
   protected readonly managerApi = inject(ManagerPortalService);
   private readonly fb = inject(FormBuilder);
-  private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly toast = inject(ToastService);
 
   protected readonly crumbs = breadcrumbsForModule('manager', '/manager/clearance');
@@ -414,38 +401,6 @@ export class ManagerClearanceComponent implements OnInit {
     }
     this.checkTarget.set(null);
     this.toast.show('Hostel Manager check approved.', 'success');
-  }
-
-  protected async onFinalizeClearance(req: ManagerRequestRecord): Promise<void> {
-    if (!this.allChecksApproved(req)) {
-      this.toast.show(
-        'Final clearance is available only after Manager, Mess, and Accounts checks are all approved.',
-        'warning',
-      );
-      return;
-    }
-    const ok = await this.confirmDialog.confirm({
-      title: 'Complete final clearance?',
-      message: `${req.student.fullName}’s allocated bed will be released and a clearance reference issued.`,
-      confirmLabel: 'Complete clearance',
-    });
-    if (!ok) {
-      return;
-    }
-
-    const res = await this.managerApi.completeFinalClearance(req.id);
-    if (!res.ok) {
-      this.toast.show(
-        res.error || 'Unable to complete final clearance.',
-        res.isPreviewUnavailable ? 'warning' : 'danger',
-      );
-      return;
-    }
-    if (res.data) {
-      this.requests.update((list) => list.map((r) => (r.id === res.data!.id ? res.data! : r)));
-    }
-    this.selectedRequest.set(null);
-    this.toast.show('Final clearance completed. Bed released.', 'success');
   }
 
   protected formatDate(iso: string): string {

@@ -656,6 +656,8 @@ export function mapRequestListByType(
       return rawList.map(mapFreezeDtoToStudentRecord);
     case 'clearance':
       return rawList.map(mapClearanceDtoToStudentRecord);
+    case 'correction':
+      return rawList.map(mapProfileCorrectionDtoToStudentRecord);
     default:
       return [];
   }
@@ -680,9 +682,86 @@ export function mapManagerRequestListByType(
       return rawList.map(mapFreezeDtoToManagerRecord);
     case 'clearance':
       return rawList.map(mapClearanceDtoToManagerRecord);
+    case 'correction':
+      return rawList.map(mapProfileCorrectionDtoToManagerRecord);
     default:
       return [];
   }
+}
+
+// ---------------------------------------------------------------------------
+// Profile Corrections (Contract 09)
+// ---------------------------------------------------------------------------
+
+export function mapProfileCorrectionDtoToStudentRecord(
+  raw: Record<string, unknown>,
+): StudentRequestRecord {
+  if ('type' in raw && 'correctionMeta' in raw && 'timeline' in raw) {
+    return raw as unknown as StudentRequestRecord;
+  }
+  const { label, isOpen } = mapDecisionStatus(raw['status']);
+  const categoryUpper = String(raw['fieldCategory'] ?? '').toUpperCase();
+  const isSensitive = categoryUpper === 'SENSITIVE';
+  const assignedReviewer = isSensitive ? 'System Admin' : 'Hostel Manager';
+  const fieldLabel = String(raw['fieldLabel'] ?? raw['fieldKey'] ?? 'Profile field');
+  const reviewedBy = raw['reviewedBy'] ? asObj(raw['reviewedBy']) : null;
+  const remarks = raw['reviewRemarks'] ? String(raw['reviewRemarks']) : null;
+
+  return {
+    id: String(raw['id'] ?? ''),
+    type: 'correction',
+    summary: `${fieldLabel} -> ${String(raw['requestedValue'] ?? '')}`,
+    status: label,
+    isOpen,
+    createdAt: String(raw['createdAt'] ?? ''),
+    updatedAt: String(raw['updatedAt'] ?? ''),
+    latestUpdateText: remarks ?? String(raw['reason'] ?? label),
+    fields: [
+      { label: 'Reference', value: String(raw['referenceCode'] ?? '—') },
+      { label: 'Field', value: fieldLabel },
+      { label: 'Category', value: isSensitive ? 'Sensitive' : 'Ordinary' },
+      { label: 'Current value', value: String(raw['currentValue'] ?? '—') },
+      { label: 'Requested value', value: String(raw['requestedValue'] ?? '—') },
+      { label: 'Reason', value: String(raw['reason'] ?? '—') },
+    ],
+    timeline: [
+      {
+        timestamp: String(raw['createdAt'] ?? ''),
+        actor: 'Student',
+        text: `Requested update to ${fieldLabel} (routed to ${assignedReviewer})`,
+      },
+      ...(raw['reviewedAt']
+        ? [
+            {
+              timestamp: String(raw['reviewedAt']),
+              actor: reviewedBy ? String(reviewedBy['fullName'] ?? assignedReviewer) : assignedReviewer,
+              text: label,
+              note: remarks ?? undefined,
+            },
+          ]
+        : []),
+    ],
+    correctionMeta: {
+      fieldLabel,
+      correctionCategory: isSensitive ? 'sensitive' : 'ordinary',
+      assignedReviewer,
+      requestedValue: String(raw['requestedValue'] ?? ''),
+      reviewerRemarks: remarks,
+    },
+  };
+}
+
+export function mapProfileCorrectionDtoToManagerRecord(
+  raw: Record<string, unknown>,
+): ManagerRequestRecordWithMeta {
+  if ('student' in raw && 'correctionMeta' in raw && 'timeline' in raw) {
+    return raw as unknown as ManagerRequestRecordWithMeta;
+  }
+  const stu = mapProfileCorrectionDtoToStudentRecord(raw);
+  return {
+    ...stu,
+    student: buildStudentBanner(raw),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1202,6 +1281,136 @@ export function mapAdminReportDto(
       subtitle: `Mess billing summary${raw['billingMonth'] ? ` for ${String(raw['billingMonth'])}` : ''}.`,
       columns: ['Invoices', 'Billed', 'Collected', 'Outstanding'],
       rows,
+    };
+  }
+
+  if (kind === 'students') {
+    const byHostel = asArr(raw['byHostel']);
+    const totalAll = Math.max(1, Number(raw['totalStudents'] ?? 0));
+    const rows: AdminReportTableRow[] = byHostel.map((h) => {
+      const tot = Number(h['totalStudents'] ?? 0);
+      const act = Number(h['activeStudents'] ?? 0);
+      return {
+        hostelId: String(h['hostelId'] ?? 'unassigned'),
+        hostelName: String(h['hostelName'] ?? 'Unassigned'),
+        metrics: [
+          tot,
+          act,
+          Number(h['pendingAllocationCount'] ?? 0),
+          Number(h['frozenCount'] ?? 0),
+          Number(h['clearedCount'] ?? 0),
+        ],
+        barMetric: {
+          label: String(h['hostelName'] ?? 'Students'),
+          value: tot,
+          max: totalAll,
+          displayValue: `${tot} (${act} active)`,
+          tone: 'blue',
+        },
+      };
+    });
+    return {
+      kind,
+      subtitle: `Student residency distribution across ${rows.length} group(s) (total ${Number(raw['totalStudents'] ?? 0)}).`,
+      columns: ['Total', 'Active', 'Pending Alloc', 'Frozen', 'Cleared'],
+      rows,
+    };
+  }
+
+  if (kind === 'leave') {
+    const byStatus = asObj(raw['byStatus']);
+    const total = Math.max(1, Number(raw['totalRequests'] ?? 0));
+    const approved = Number(byStatus['APPROVED'] ?? 0);
+    return {
+      kind,
+      subtitle: 'Out-pass and leave workflow volumes, overdue returns, and early returns.',
+      columns: ['Total', 'Pending', 'Approved', 'Overdue', 'Early Return'],
+      rows: [
+        {
+          hostelId: String(raw['hostelId'] ?? 'all'),
+          hostelName: raw['hostelId'] ? 'Selected Hostel' : 'All Hostels',
+          metrics: [
+            Number(raw['totalRequests'] ?? 0),
+            Number(byStatus['PENDING'] ?? 0),
+            approved,
+            Number(raw['overdueCount'] ?? 0),
+            Number(raw['earlyReturnCount'] ?? 0),
+          ],
+          barMetric: {
+            label: 'Approved Leaves',
+            value: approved,
+            max: total,
+            displayValue: `${approved}/${Number(raw['totalRequests'] ?? 0)}`,
+            tone: 'blue',
+          },
+        },
+      ],
+    };
+  }
+
+  if (kind === 'complaints') {
+    const byStatus = asObj(raw['byStatus']);
+    const total = Math.max(1, Number(raw['totalComplaints'] ?? 0));
+    const resolved = Number(byStatus['RESOLVED'] ?? 0);
+    const scopeNote =
+      raw['confidentialExcluded'] === true
+        ? 'Confidential ADMIN_GRIEVANCE records excluded.'
+        : 'Includes authorized grievance totals.';
+    return {
+      kind,
+      subtitle: `Complaints summary. ${scopeNote}`,
+      columns: ['Total', 'Submitted', 'Under Review', 'Resolved', 'Dismissed'],
+      rows: [
+        {
+          hostelId: String(raw['hostelId'] ?? 'all'),
+          hostelName: raw['hostelId'] ? 'Selected Hostel' : 'All Hostels',
+          metrics: [
+            Number(raw['totalComplaints'] ?? 0),
+            Number(byStatus['SUBMITTED'] ?? 0),
+            Number(byStatus['UNDER_REVIEW'] ?? 0),
+            resolved,
+            Number(byStatus['DISMISSED'] ?? 0),
+          ],
+          barMetric: {
+            label: 'Resolved',
+            value: resolved,
+            max: total,
+            displayValue: `${resolved}/${Number(raw['totalComplaints'] ?? 0)}`,
+            tone: 'success',
+          },
+        },
+      ],
+    };
+  }
+
+  if (kind === 'clearance') {
+    const byClearance = asObj(raw['byClearanceStatus']);
+    const totalClr = Math.max(1, Number(raw['totalClearanceRequests'] ?? 0));
+    const cleared = Number(byClearance['FULLY_CLEARED'] ?? 0);
+    return {
+      kind,
+      subtitle: 'Final checkout clearance stages, damage charges, security refunds, and semester freezes.',
+      columns: ['Clearances', 'Fully Cleared', 'Damages (PKR)', 'Refunds (PKR)', 'Freezes'],
+      rows: [
+        {
+          hostelId: String(raw['hostelId'] ?? 'all'),
+          hostelName: raw['hostelId'] ? 'Selected Hostel' : 'All Hostels',
+          metrics: [
+            Number(raw['totalClearanceRequests'] ?? 0),
+            cleared,
+            `PKR ${String(raw['totalDamageChargesPkr'] ?? '0.00')}`,
+            `PKR ${String(raw['totalSecurityRefundsPkr'] ?? '0.00')}`,
+            Number(raw['totalFreezeRequests'] ?? 0),
+          ],
+          barMetric: {
+            label: 'Cleared',
+            value: cleared,
+            max: totalClr,
+            displayValue: `${cleared}/${Number(raw['totalClearanceRequests'] ?? 0)}`,
+            tone: 'success',
+          },
+        },
+      ],
     };
   }
 

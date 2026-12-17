@@ -60,7 +60,7 @@ describe('Phase 5 Student Portal Policy & UI Verification', () => {
     const guardianFields = PROFILE_CORRECTION_FIELDS.filter((f) => f.group === 'Guardian');
     expect(sensitive.length).toBeGreaterThan(0);
     expect(ordinary.length).toBeGreaterThan(0);
-    expect(guardianFields.length).toBe(4);
+    expect(guardianFields.length).toBe(3);
     expect(guardianFields.every((f) => f.category === 'ordinary' && f.reviewer === 'Hostel Manager')).toBe(true);
     expect(sensitive.every((f) => f.reviewer === 'System Admin')).toBe(true);
     expect(ordinary.every((f) => f.reviewer === 'Hostel Manager')).toBe(true);
